@@ -20,9 +20,7 @@ export function LoginForm({
       <Card>
         <CardHeader>
           <CardTitle>Login to your account</CardTitle>
-          <CardDescription>
-            Continue with GitHub to access your account
-          </CardDescription>
+          <CardDescription>Continue with GitHub or GitLab.com</CardDescription>
         </CardHeader>
         <CardContent>
           <form>
@@ -36,6 +34,17 @@ export function LoginForm({
                   }}
                 >
                   Continue with GitHub
+                </Button>
+              </Field>
+              <Field>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    window.location.href = "/api/auth/gitlab/login"
+                  }}
+                >
+                  Continue with GitLab.com
                 </Button>
               </Field>
             </FieldGroup>

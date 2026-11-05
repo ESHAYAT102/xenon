@@ -1,3 +1,6 @@
+import { redirect } from "next/navigation"
+import { getAuthenticatedUser } from "@/lib/session"
+
 import BrowserContextMenu from "@/components/BrowserContextMenu"
 import Navbar from "@/components/Navbar"
 import HomeActivity from "@/components/HomeActivity"
@@ -6,11 +9,13 @@ import TrendingFeed from "@/components/TrendingFeed"
 import { getSessionUser } from "@/lib/session"
 
 type HomePageProps = {
-  searchParams: Promise<{ tab?: string }>
+  searchParams: Promise<{ tab?: string; authError?: string }>
 }
 
 export default async function Page({ searchParams }: HomePageProps) {
-  await searchParams
+  const params = await searchParams
+  const account = await getAuthenticatedUser()
+  if (account?.provider === "gitlab" && !params.authError) redirect("/gitlab")
   const user = await getSessionUser()
 
   return (
@@ -35,7 +40,14 @@ export default async function Page({ searchParams }: HomePageProps) {
             </>
           ) : (
             <div className="flex min-h-[60vh] items-center justify-center">
-              <LoginForm />
+              <div className="space-y-4">
+                {params.authError && (
+                  <p role="alert">
+                    Sign in failed. Check the app configuration and try again.
+                  </p>
+                )}
+                <LoginForm />
+              </div>
             </div>
           )}
         </main>

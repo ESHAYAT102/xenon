@@ -55,8 +55,13 @@ export default function Page({
   )
 
   const profileUrl = useMemo(
-    () => (user?.login ? `/${user.login}` : "/"),
-    [user?.login]
+    () =>
+      user?.provider === "gitlab"
+        ? "/gitlab"
+        : user?.login
+          ? `/${user.login}`
+          : "/",
+    [user?.login, user?.provider]
   )
   const newRepositoryUrl = "/new"
   const fallbackInitial =
@@ -109,7 +114,7 @@ export default function Page({
   const currentTheme = ((theme === "system" ? resolvedTheme : theme) ??
     "light") as ThemeId
   const isDarkTheme = getThemeMode(currentTheme) === "dark"
-  const authUrl = "/api/auth/github/login?callbackUrl=/"
+  const authUrl = "/"
   return (
     <nav className="fixed z-50 flex w-full items-center justify-between border-b border-foreground/10 bg-background/60 px-4 py-4 supports-backdrop-filter:backdrop-blur md:px-8">
       <CommandPalette
@@ -141,7 +146,7 @@ export default function Page({
         >
           <Command />
         </Button>
-        {user ? (
+        {user && user.provider !== "gitlab" ? (
           <Button
             asChild
             className="hidden cursor-default rounded-full sm:inline-flex"
@@ -154,7 +159,7 @@ export default function Page({
           </Button>
         ) : null}
         <div className="items-center">
-          {user && (
+          {user && user.provider !== "gitlab" && (
             <>
               <NotificationsDrawer
                 open={isNotificationsOpen}
@@ -205,7 +210,7 @@ export default function Page({
                     Profile
                   </DropdownMenuItem>
                 </A>
-                <A href="/settings">
+                <A href={user.provider === "gitlab" ? "/gitlab" : "/settings"}>
                   <DropdownMenuItem className="hover:bg-accent-foreground/10">
                     <Settings className="mr-2 size-4" />
                     Settings

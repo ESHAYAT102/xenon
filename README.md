@@ -76,3 +76,17 @@ Notes
 
 - Add `http://localhost:3000/api/auth/github/callback` as the GitHub OAuth callback URL for local development.
 - If you use `portless`, also add `https://xenon.localhost/api/auth/github/callback` as a GitHub OAuth callback URL.
+
+GitLab.com
+
+- Set `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET` in your server environment.
+- Create a confidential OAuth application at https://gitlab.com/-/user_settings/applications.
+- Enable the `read_api` scope. Xenon uses authorization code flow with PKCE.
+- Register `http://localhost:3000/api/auth/gitlab/callback` for local development.
+- For Portless, register `https://xenon.localhost/api/auth/gitlab/callback` instead.
+- For production, register your public origin followed by `/api/auth/gitlab/callback`.
+- Select **Continue with GitLab.com** on the home page.
+- GitLab sessions open `/gitlab`, with project lists and read-only file previews, including README source.
+- Each login replaces the active account. Sign out before switching providers.
+- Sessions expire with the GitLab access token. Sign in again after expiry. Automatic refresh is not implemented.
+- Self-hosted GitLab instances are not included.

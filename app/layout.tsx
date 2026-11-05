@@ -7,7 +7,7 @@ import AppKeyboardShortcuts from "@/components/AppKeyboardShortcuts"
 import AuthProvider from "@/components/AuthProvider"
 import VimNavigation from "@/components/VimNavigation"
 import "./globals.css"
-import { getSessionUser } from "@/lib/session"
+import { getAuthenticatedUser } from "@/lib/session"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 import { cn } from "@/lib/utils"
@@ -58,7 +58,7 @@ export default async function RootLayout({
   const requestHeaders = await headers()
   const userAgent = requestHeaders.get("user-agent")
   const disableBrowserExtras = isFirefoxLikeUserAgent(userAgent)
-  const user = await getSessionUser()
+  const user = await getAuthenticatedUser()
 
   return (
     <html
@@ -78,7 +78,7 @@ export default async function RootLayout({
           src="https://cloud.umami.is/script.js"
           data-website-id="d67f8207-6850-461e-9db7-c1f6d0617387"
         />
-        <AuthProvider user={user}>
+        <AuthProvider user={user ? { ...user, accessToken: "" } : null}>
           <ThemeProvider disableHotkeys={disableBrowserExtras}>
             {!disableBrowserExtras ? <AppKeyboardShortcuts /> : null}
             {!disableBrowserExtras ? <UiSoundEffects /> : null}

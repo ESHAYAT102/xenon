@@ -8,6 +8,9 @@ import {
 import { cookies } from "next/headers"
 
 export type SessionUser = {
+  provider?: "github" | "gitlab"
+  providerUserId?: number
+  expiresAt?: number
   accessToken: string
   email: string | null
   image: string | null
@@ -91,9 +94,14 @@ function decryptSessionPayload(cookieValue: string) {
   const authTag = Buffer.from(encodedAuthTag, "base64url")
   const encrypted = Buffer.from(encodedEncrypted, "base64url")
 
-  const decipher = createDecipheriv("aes-256-gcm", getSessionEncryptionKey(), iv, {
-    authTagLength: SESSION_AUTH_TAG_BYTES,
-  })
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    getSessionEncryptionKey(),
+    iv,
+    {
+      authTagLength: SESSION_AUTH_TAG_BYTES,
+    }
+  )
   decipher.setAuthTag(authTag)
 
   const decrypted = Buffer.concat([
@@ -118,9 +126,15 @@ export function decodeSessionCookie(cookieValue?: string | null) {
   }
 }
 
-export async function getSessionUser() {
+export async function getAuthenticatedUser() {
   const cookieStore = await cookies()
   return decodeSessionCookie(cookieStore.get(SESSION_COOKIE_NAME)?.value)
+}
+
+// Existing API handlers accept GitHub credentials only.
+export async function getSessionUser() {
+  const user = await getAuthenticatedUser()
+  return user?.provider === "gitlab" ? null : user
 }
 
 export function createOAuthState(callbackUrl: string) {
