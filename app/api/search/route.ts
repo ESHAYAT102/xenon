@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 
-import { getSessionUser } from "@/lib/session"
+import { getAuthenticatedUser } from "@/lib/session"
+import { gitlabRequest, isGitLabSession } from "@/lib/gitlab"
 
 export const runtime = "nodejs"
 
@@ -61,7 +62,41 @@ export async function GET(request: Request) {
     return NextResponse.json({ repositories: [], users: [] })
   }
 
-  const sessionUser = await getSessionUser()
+  const sessionUser = await getAuthenticatedUser()
+  if (sessionUser?.provider === "gitlab" && !isGitLabSession(sessionUser)) {
+    return NextResponse.json({ error: "GitLab session expired", repositories: [], users: [] }, { status: 401 })
+  }
+  if (isGitLabSession(sessionUser)) {
+    try {
+      const search = encodeURIComponent(query)
+      const [projectsResponse, usersResponse] = await Promise.all([
+        gitlabRequest(sessionUser, `projects?search=${search}&per_page=15`),
+        gitlabRequest(sessionUser, `users?search=${search}&per_page=5`),
+      ])
+      const projects = await projectsResponse.json() as Array<{
+        id: number; name: string; path_with_namespace: string; description: string | null
+        web_url: string; http_url_to_repo: string; visibility: string; archived: boolean
+        created_at: string; last_activity_at: string; star_count: number; forks_count: number
+        namespace: { path: string; avatar_url: string | null }; forked_from_project?: unknown
+      }>
+      const users = await usersResponse.json() as Array<{ username: string; avatar_url: string | null; web_url: string }>
+      return NextResponse.json({
+        repositories: projects.map((project) => ({
+          id: project.id, name: project.name, fullName: project.path_with_namespace,
+          description: project.description, url: project.web_url, api_url: project.web_url,
+          clone_url: project.http_url_to_repo, private: project.visibility === "private",
+          archived: project.archived, created_at: project.created_at,
+          updated_at: project.last_activity_at, stars: project.star_count,
+          forks_count: project.forks_count, fork: Boolean(project.forked_from_project),
+          owner: { login: project.namespace.path, avatar_url: project.namespace.avatar_url },
+          language: null, languages_url: "",
+        })),
+        users: users.map((user) => ({ login: user.username, avatarUrl: user.avatar_url, url: user.web_url, type: "User" })),
+      })
+    } catch {
+      return NextResponse.json({ error: "GitLab search failed", repositories: [], users: [] }, { status: 502 })
+    }
+  }
   const accessToken = sessionUser?.accessToken
 
   const repoParams = new URLSearchParams({

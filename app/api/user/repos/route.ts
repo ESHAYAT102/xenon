@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 
-import { getSessionUser } from "@/lib/session"
+import { getAuthenticatedUser } from "@/lib/session"
+import { gitlabRequest, isGitLabSession } from "@/lib/gitlab"
 
 export const runtime = "nodejs"
 
@@ -28,12 +29,35 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const perPage = searchParams.get("per_page") ?? "30"
 
-  const sessionUser = await getSessionUser()
+  const sessionUser = await getAuthenticatedUser()
   if (!sessionUser?.accessToken) {
     return NextResponse.json({ repositories: [] })
   }
 
+  if (sessionUser.provider === "gitlab" && !isGitLabSession(sessionUser)) {
+    return NextResponse.json({ error: "GitLab session expired", repositories: [] }, { status: 401 })
+  }
+
   try {
+    if (isGitLabSession(sessionUser)) {
+      const response = await gitlabRequest(sessionUser, `projects?membership=true&order_by=last_activity_at&per_page=${Math.min(100, Math.max(1, Number(perPage) || 30))}`)
+      const projects = await response.json() as Array<{
+        id: number; name: string; path_with_namespace: string; description: string | null
+        visibility: string; web_url: string; star_count: number; forks_count: number
+        default_branch: string | null; last_activity_at: string
+        namespace: { path: string; avatar_url: string | null }
+        forked_from_project?: unknown
+      }>
+      return NextResponse.json({ repositories: projects.map((project) => ({
+        id: project.id, name: project.name, fullName: project.path_with_namespace,
+        description: project.description, private: project.visibility === "private",
+        fork: Boolean(project.forked_from_project), htmlUrl: project.web_url,
+        language: null, stars: project.star_count, forksCount: project.forks_count,
+        defaultBranch: project.default_branch, pushedAt: project.last_activity_at,
+        updatedAt: project.last_activity_at,
+        owner: { login: project.namespace.path, avatarUrl: project.namespace.avatar_url },
+      })) })
+    }
     const response = await fetch(
       `https://api.github.com/user/repos?per_page=${perPage}&sort=updated&affiliation=owner`,
       {
