@@ -57,7 +57,7 @@ export default function Page({
   const profileUrl = useMemo(
     () =>
       user?.provider === "gitlab"
-        ? "/gitlab"
+        ? "/"
         : user?.login
           ? `/${user.login}`
           : "/",
@@ -210,7 +210,7 @@ export default function Page({
                     Profile
                   </DropdownMenuItem>
                 </A>
-                <A href={user.provider === "gitlab" ? "/gitlab" : "/settings"}>
+                <A href="/settings">
                   <DropdownMenuItem className="hover:bg-accent-foreground/10">
                     <Settings className="mr-2 size-4" />
                     Settings

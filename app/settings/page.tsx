@@ -15,7 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { getGitHubNotifications, getGitHubViewerSettings } from "@/lib/github"
-import { getSessionUser } from "@/lib/session"
+import { getAuthenticatedUser, getSessionUser } from "@/lib/session"
 import A from "@/components/A"
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -23,6 +23,24 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function SettingsPage() {
+  const authenticatedUser = await getAuthenticatedUser()
+  if (authenticatedUser?.provider === "gitlab") {
+    return (
+      <BrowserContextMenu triggerClassName="block min-h-screen w-full">
+        <div className="min-h-screen bg-background text-foreground">
+          <Navbar initialUnreadNotifications={[]} />
+          <main className="mx-auto max-w-5xl px-5 pt-24 pb-10">
+            <h1 className="mb-8 text-4xl font-semibold tracking-tight">Settings</h1>
+            <NavigationSettings />
+            <p className="mt-8 text-sm text-muted-foreground">
+              Manage your GitLab account on{" "}
+              <a className="underline" href="https://gitlab.com/-/profile">GitLab</a>.
+            </p>
+          </main>
+        </div>
+      </BrowserContextMenu>
+    )
+  }
   const sessionUser = await getSessionUser()
   const unreadNotifications = await getGitHubNotifications(sessionUser, {
     unreadOnly: true,

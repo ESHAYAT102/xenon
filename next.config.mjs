@@ -7,6 +7,9 @@ const allowedDevOrigins = [
 
 const nextConfig = {
   allowedDevOrigins,
+  async redirects() {
+    return [{ source: "/gitlab/:path*", destination: "/", permanent: false }]
+  },
   async headers() {
     return [
       {
