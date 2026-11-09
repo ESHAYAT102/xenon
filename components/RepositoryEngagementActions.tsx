@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Copy, GitFork, Star } from "lucide-react"
 import { toast } from "sonner"
 
@@ -23,6 +23,8 @@ type RepositoryEngagementActionsProps = {
   initialIsStarred: boolean
   initialStarCount: number
   owner: string
+  projectId?: number
+  provider?: "github" | "gitlab"
   repo: string
 }
 
@@ -34,9 +36,13 @@ export default function RepositoryEngagementActions({
   initialIsStarred,
   initialStarCount,
   owner,
+  projectId,
+  provider = "github",
   repo,
 }: RepositoryEngagementActionsProps) {
-  const [isStarred, setIsStarred] = useState(initialIsStarred)
+  const [isStarred, setIsStarred] = useState<boolean | null>(
+    provider === "gitlab" ? null : initialIsStarred
+  )
   const [starCount, setStarCount] = useState(initialStarCount)
   const [forkCount, setForkCount] = useState(initialForkCount)
   const [isTogglingStar, setIsTogglingStar] = useState(false)
@@ -44,39 +50,84 @@ export default function RepositoryEngagementActions({
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [forkName, setForkName] = useState(repo)
 
+  useEffect(() => {
+    if (provider !== "gitlab" || !projectId) return
+    const controller = new AbortController()
+    fetch(`/api/repository-actions?projectId=${projectId}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Star status unavailable")
+        const result = (await response.json()) as { starred: boolean }
+        setIsStarred(result.starred)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          toast.error("Could not load GitLab star status. Reload to retry.")
+      })
+    return () => controller.abort()
+  }, [provider, projectId])
+
+  const showActionError = (error?: string) => {
+    if (error === "reauthorize_gitlab") {
+      toast.error(
+        "Sign in again and grant GitLab API read/write access to star and fork.",
+        {
+          action: {
+            label: "Sign in",
+            onClick: () => {
+              window.location.href = "/api/auth/gitlab/login?access=write"
+            },
+          },
+          duration: 10000,
+        }
+      )
+    } else toast.error("Could not complete the repository action")
+  }
+
   const handleStarToggle = async () => {
-    if (isTogglingStar) return
+    if (isTogglingStar || isStarred === null) return
 
     const nextStarred = !isStarred
     setIsTogglingStar(true)
     setIsStarred(nextStarred)
     setStarCount((current) => current + (nextStarred ? 1 : -1))
 
-    const response = await fetch("/api/repository-actions", {
-      body: JSON.stringify({
-        action: nextStarred ? "star" : "unstar",
-        owner,
-        repo,
-      }),
-      headers: {
-        "Content-Type": "application/json",
-      },
-      method: "POST",
-    })
+    try {
+      const response = await fetch("/api/repository-actions", {
+        body: JSON.stringify({
+          action: nextStarred ? "star" : "unstar",
+          owner,
+          repo,
+          projectId,
+        }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      })
 
-    if (!response.ok) {
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        setIsStarred(!nextStarred)
+        setStarCount((current) => current + (nextStarred ? -1 : 1))
+        showActionError(result.error)
+      } else {
+        if (typeof result.starCount === "number") setStarCount(result.starCount)
+        else if (result.changed === false)
+          setStarCount((current) => current + (nextStarred ? -1 : 1))
+        toast.success(
+          nextStarred ? "Repository starred" : "Repository unstarred"
+        )
+      }
+    } catch {
       setIsStarred(!nextStarred)
       setStarCount((current) => current + (nextStarred ? -1 : 1))
-      toast.error(
-        nextStarred
-          ? "Could not star repository"
-          : "Could not unstar repository"
-      )
-    } else {
-      toast.success(nextStarred ? "Repository starred" : "Repository unstarred")
+      showActionError()
+    } finally {
+      setIsTogglingStar(false)
     }
-
-    setIsTogglingStar(false)
   }
 
   const handleFork = () => {
@@ -90,27 +141,35 @@ export default function RepositoryEngagementActions({
     setIsForking(true)
     setIsDialogOpen(false)
 
-    const response = await fetch("/api/repository-actions", {
-      body: JSON.stringify({
-        action: "fork",
-        owner,
-        repo,
-        forkName,
-      }),
-      headers: {
-        "Content-Type": "application/json",
-      },
-      method: "POST",
-    })
+    try {
+      const response = await fetch("/api/repository-actions", {
+        body: JSON.stringify({
+          action: "fork",
+          owner,
+          repo,
+          forkName,
+          projectId,
+        }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      })
 
-    if (response.ok) {
-      setForkCount((current) => current + 1)
-      toast.success("Fork started on GitHub")
-    } else {
-      toast.error("Could not fork repository")
+      if (response.ok) {
+        setForkCount((current) => current + 1)
+        toast.success(
+          `Fork started on ${provider === "gitlab" ? "GitLab" : "GitHub"}`
+        )
+      } else {
+        const result = await response.json().catch(() => ({}))
+        showActionError(result.error)
+      }
+    } catch {
+      showActionError()
+    } finally {
+      setIsForking(false)
     }
-
-    setIsForking(false)
   }
 
   const handleCloneCopy = async () => {
@@ -137,6 +196,9 @@ export default function RepositoryEngagementActions({
               isStarred ? "text-yellow-500" : "text-muted-foreground",
             ].join(" ")}
             onClick={handleStarToggle}
+            disabled={isTogglingStar || isStarred === null}
+            aria-label={isStarred ? "Unstar repository" : "Star repository"}
+            aria-pressed={isStarred ?? false}
             data-repo-action-star
           >
             <Star className={isStarred ? "fill-current" : undefined} />
@@ -151,9 +213,11 @@ export default function RepositoryEngagementActions({
               className="rounded-full px-2 text-sm text-muted-foreground"
               disabled={isForking}
               onClick={handleFork}
+              aria-label="Fork repository"
               data-repo-action-fork
             >
               <GitFork />
+              <span className="tabular-nums">{forkCount}</span>
             </Button>
           ) : null}
 
@@ -175,6 +239,9 @@ export default function RepositoryEngagementActions({
             variant={isStarred ? "secondary" : "outline"}
             className="w-full justify-center rounded-xl border-border sm:w-auto"
             onClick={handleStarToggle}
+            disabled={isTogglingStar || isStarred === null}
+            aria-label={isStarred ? "Unstar repository" : "Star repository"}
+            aria-pressed={isStarred ?? false}
             data-repo-action-star
           >
             <Star className={isStarred ? "fill-current" : undefined} />

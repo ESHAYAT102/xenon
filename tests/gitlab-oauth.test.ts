@@ -19,9 +19,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function begin() {
+async function begin(writeAccess = false) {
   const response = await login(
-    new NextRequest("http://localhost:3000/api/auth/gitlab/login")
+    new NextRequest(
+      `http://localhost:3000/api/auth/gitlab/login${writeAccess ? "?access=write" : ""}`
+    )
   )
   return {
     url: new URL(response.headers.get("location")!),
@@ -37,6 +39,12 @@ describe("GitLab.com OAuth", () => {
     expect(url.searchParams.get("scope")).toBe("read_api")
     expect(cookie).toMatch(/^v2\./)
     expect(url.searchParams.has("client_secret")).toBe(false)
+  })
+
+  it("requests write access only when explicitly requested", async () => {
+    const { url, cookie } = await begin(true)
+    expect(url.searchParams.get("scope")).toBe("api")
+    expect(decodeSessionCookie(cookie)?.gitlabWriteAccess).toBe(true)
   })
 
   it("rejects incorrect state without contacting GitLab", async () => {
@@ -57,7 +65,7 @@ describe("GitLab.com OAuth", () => {
   })
 
   it("creates a provider-specific encrypted session", async () => {
-    const { url, cookie } = await begin()
+    const { url, cookie } = await begin(true)
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(
@@ -81,6 +89,7 @@ describe("GitLab.com OAuth", () => {
     expect(user).toMatchObject({
       provider: "gitlab",
       providerUserId: 12,
+      gitlabWriteAccess: true,
       accessToken: "gitlab-token",
     })
     expect(isGitLabSession(user)).toBe(true)

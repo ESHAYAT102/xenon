@@ -15,6 +15,7 @@ import {
 
 export type TrendingFeedItem = {
   provider?: "github" | "gitlab"
+  projectId?: number
   author: {
     avatarUrl: string | null
     login: string
@@ -199,6 +200,7 @@ const feedCache = new Map<string, { data: TrendingFeedPage; timestamp: number }>
 const FEED_CACHE_TTL = 10 * 60 * 1000
 
 type GitLabRandomProject = {
+  id: number
   path: string
   path_with_namespace: string
   description: string | null
@@ -240,7 +242,7 @@ async function getGitLabSnapshot(): Promise<string> {
       for (const page of pages) {
         for (const project of page) {
           if (typeof project.star_count !== "number" || project.star_count < GITLAB_MIN_STARS) { complete = true; break }
-          if (!seen.has(project.path_with_namespace)) {
+          if (project.description?.trim() && !seen.has(project.path_with_namespace)) {
             seen.add(project.path_with_namespace)
             projects.push(project)
           }
@@ -298,6 +300,7 @@ export async function getGitLabRandomFeedPage(
   const encodeNamespace = (value: string) => value.split("/").map(encodeURIComponent).join("/")
   const items: TrendingFeedItem[] = projects.map((project) => ({
     provider: "gitlab",
+    projectId: project.id,
     author: {
       avatarUrl: project.namespace.avatar_url
         ? new URL(project.namespace.avatar_url, "https://gitlab.com").href
@@ -306,7 +309,7 @@ export async function getGitLabRandomFeedPage(
       name: project.namespace.name,
       profileUrl: `https://gitlab.com/${encodeNamespace(project.namespace.full_path)}`,
     },
-    canFork: false,
+    canFork: true,
     cloneUrl: project.http_url_to_repo,
     forkCount: project.forks_count,
     isStarred: false,
@@ -314,7 +317,7 @@ export async function getGitLabRandomFeedPage(
     repoName: project.path,
     repoUrl: `https://gitlab.com/${encodeNamespace(project.path_with_namespace)}`,
     starCount: project.star_count,
-    summary: project.description?.trim() || "No description provided.",
+    summary: project.description!.trim(),
     updatedAt: project.last_activity_at,
   }))
   const nextOffset = offset + count

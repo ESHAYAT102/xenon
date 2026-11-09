@@ -15,13 +15,14 @@ export async function GET(request: NextRequest) {
   }
   const state = randomBytes(32).toString("base64url")
   const verifier = randomBytes(32).toString("base64url")
+  const writeAccess = request.nextUrl.searchParams.get("access") === "write"
   const url = new URL("/oauth/authorize", GITLAB_ORIGIN)
   url.search = new URLSearchParams({
     client_id: clientId,
     redirect_uri: new URL("/api/auth/gitlab/callback", getBaseUrl(request))
       .href,
     response_type: "code",
-    scope: "read_api",
+    scope: writeAccess ? "api" : "read_api",
     state,
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     code_challenge_method: "S256",
@@ -36,6 +37,7 @@ export async function GET(request: NextRequest) {
       email: null,
       image: null,
       expiresAt: Date.now() + 600000,
+      gitlabWriteAccess: writeAccess,
     }),
     oauthStateCookieOptions
   )

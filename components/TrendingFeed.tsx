@@ -110,7 +110,6 @@ function TrendingFeedPost({
               @{item.author.login}
             </div>
           </div>
-
         </div>
 
         <div className="space-y-3">
@@ -138,11 +137,7 @@ function TrendingFeedPost({
         </div>
 
         <div className="pt-1">
-          {item.provider === "gitlab" ? (
-            <p className="text-sm text-muted-foreground">
-              {item.starCount.toLocaleString()} stars · {item.forkCount.toLocaleString()} forks
-            </p>
-          ) : <RepositoryEngagementActions
+          <RepositoryEngagementActions
             canFork={item.canFork}
             cloneUrl={item.cloneUrl}
             compact
@@ -150,8 +145,10 @@ function TrendingFeedPost({
             initialIsStarred={item.isStarred}
             initialStarCount={item.starCount}
             owner={item.author.login}
+            projectId={item.projectId}
+            provider={item.provider}
             repo={item.repoName}
-          />}
+          />
         </div>
       </div>
     </article>
@@ -189,7 +186,11 @@ function TrendingFeedSkeleton() {
 
 const clientFeedCache = new Map<
   string,
-  { items: TrendingFeedPage["items"]; nextCursor: string | null; hasMore: boolean }
+  {
+    items: TrendingFeedPage["items"]
+    nextCursor: string | null
+    hasMore: boolean
+  }
 >()
 
 export default function TrendingFeed({
@@ -198,7 +199,8 @@ export default function TrendingFeed({
   provider = "github",
 }: TrendingFeedProps) {
   const cacheKey = `trending:${provider}:${pageSize}`
-  const cached = provider === "github" ? clientFeedCache.get(cacheKey) : undefined
+  const cached =
+    provider === "github" ? clientFeedCache.get(cacheKey) : undefined
 
   const [items, setItems] = useState(cached?.items ?? initialPage?.items ?? [])
   const [nextCursor, setNextCursor] = useState(
@@ -208,7 +210,9 @@ export default function TrendingFeed({
     cached?.hasMore ?? initialPage?.hasMore ?? true
   )
   const [isLoadingMore, setIsLoadingMore] = useState(false)
-  const [isInitialLoading, setIsInitialLoading] = useState(!initialPage && !cached)
+  const [isInitialLoading, setIsInitialLoading] = useState(
+    !initialPage && !cached
+  )
   const [initialLoadError, setInitialLoadError] = useState(false)
 
   useEffect(() => {
@@ -255,9 +259,12 @@ export default function TrendingFeed({
     }
 
     if ("requestIdleCallback" in window) {
-      const idleId = window.requestIdleCallback(() => {
-        void fetchInitial()
-      }, { timeout: 1500 })
+      const idleId = window.requestIdleCallback(
+        () => {
+          void fetchInitial()
+        },
+        { timeout: 1500 }
+      )
 
       return () => {
         controller.abort()
@@ -301,7 +308,10 @@ export default function TrendingFeed({
       const data = (await response.json()) as TrendingFeedPage
       setItems((current) => {
         const existing = new Set(current.map((item) => item.repoUrl))
-        return [...current, ...data.items.filter((item) => !existing.has(item.repoUrl))]
+        return [
+          ...current,
+          ...data.items.filter((item) => !existing.has(item.repoUrl)),
+        ]
       })
       setNextCursor(data.nextCursor ?? "1")
       setHasMore(data.hasMore)

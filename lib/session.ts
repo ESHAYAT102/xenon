@@ -10,6 +10,7 @@ import { cookies } from "next/headers"
 export type SessionUser = {
   provider?: "github" | "gitlab"
   providerUserId?: number
+  gitlabWriteAccess?: boolean
   expiresAt?: number
   accessToken: string
   email: string | null

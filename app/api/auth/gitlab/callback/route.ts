@@ -16,9 +16,7 @@ export async function GET(request: NextRequest) {
     request.cookies.get(GITLAB_STATE_COOKIE)?.value
   )
   const finish = (path: string) => {
-    const response = NextResponse.redirect(
-      new URL(path, getBaseUrl(request))
-    )
+    const response = NextResponse.redirect(new URL(path, getBaseUrl(request)))
     response.cookies.set(GITLAB_STATE_COOKIE, "", {
       ...oauthStateCookieOptions,
       maxAge: 0,
@@ -51,10 +49,8 @@ export async function GET(request: NextRequest) {
         code,
         grant_type: "authorization_code",
         code_verifier: pending.accessToken,
-        redirect_uri: new URL(
-          "/api/auth/gitlab/callback",
-          getBaseUrl(request)
-        ).href,
+        redirect_uri: new URL("/api/auth/gitlab/callback", getBaseUrl(request))
+          .href,
       }),
       cache: "no-store",
     })
@@ -87,6 +83,7 @@ export async function GET(request: NextRequest) {
       encodeSessionCookie({
         provider: "gitlab",
         providerUserId: profile.id,
+        gitlabWriteAccess: pending.gitlabWriteAccess === true,
         login: profile.username,
         name: profile.name ?? null,
         email: profile.email ?? null,

@@ -81,7 +81,8 @@ GitLab.com
 
 - Set `GITLAB_CLIENT_ID` and `GITLAB_CLIENT_SECRET` in your server environment.
 - Create a confidential OAuth application at https://gitlab.com/-/user_settings/applications.
-- Enable the `read_api` scope. Xenon uses authorization code flow with PKCE.
+- Enable the `read_api` and `api` scopes in the OAuth application. Xenon uses authorization code flow with PKCE.
+- Normal sign-in requests `read_api`. Starring or forking prompts you to sign in again and authorize the broader `api` scope, which grants GitLab API read/write access.
 - Register `http://localhost:3000/api/auth/gitlab/callback` for local development.
 - For Portless, register `https://xenon.localhost/api/auth/gitlab/callback` instead.
 - For production, register your public origin followed by `/api/auth/gitlab/callback`.
