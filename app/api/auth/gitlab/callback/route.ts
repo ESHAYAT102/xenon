@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
     ) {
       return finish("/?authError=gitlab_profile_failed")
     }
-    const response = finish("/gitlab")
+    const response = finish("/")
     response.cookies.set(
       SESSION_COOKIE_NAME,
       encodeSessionCookie({

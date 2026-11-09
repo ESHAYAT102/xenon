@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { getGitHubActivity } from "@/lib/github"
+import { getGitLabActivity, isGitLabSession } from "@/lib/gitlab"
 import { getSessionUser } from "@/lib/session"
 
 export const runtime = "nodejs"
@@ -12,7 +13,13 @@ export async function GET() {
     return NextResponse.json({ activity: [] })
   }
 
-  const activity = await getGitHubActivity(sessionUser.login, sessionUser)
+  try {
+    const activity = isGitLabSession(sessionUser)
+      ? await getGitLabActivity(sessionUser)
+      : await getGitHubActivity(sessionUser.login, sessionUser)
 
-  return NextResponse.json({ activity })
+    return NextResponse.json({ activity })
+  } catch {
+    return NextResponse.json({ activity: [] })
+  }
 }

@@ -1,9 +1,14 @@
+import type { ProfileActivityItem } from "@/lib/github"
 import type { SessionUser } from "@/lib/session"
 
 export const GITLAB_ORIGIN = "https://gitlab.com"
 export const GITLAB_STATE_COOKIE = "Xenon_gitlab_state"
 
-export function isGitLabSession(user: SessionUser | null): user is SessionUser {
+export type GitLabSessionUser = SessionUser & { provider: "gitlab" }
+
+export function isGitLabSession(
+  user: SessionUser | null
+): user is GitLabSessionUser {
   return (
     user?.provider === "gitlab" &&
     Boolean(user.accessToken) &&
@@ -68,4 +73,194 @@ export async function readGitLabFile(response: Response) {
     offset += chunk.byteLength
   }
   return new TextDecoder().decode(data)
+}
+
+type GitLabEventNote = {
+  body?: string | null
+  noteable_type?: string | null
+  noteable_iid?: number | null
+}
+
+type GitLabPushData = {
+  commit_count?: number
+  ref?: string | null
+  commit_to?: string | null
+  commit_title?: string | null
+}
+
+export type GitLabEvent = {
+  id: number
+  project_id?: number | null
+  action_name?: string | null
+  target_iid?: number | null
+  target_type?: string | null
+  target_title?: string | null
+  created_at: string
+  note?: GitLabEventNote | null
+  push_data?: GitLabPushData | null
+}
+
+type GitLabProjectRef = {
+  id: number
+  path_with_namespace: string
+  web_url: string
+}
+
+function truncateTitle(value: string) {
+  const singleLine = value.replace(/\s+/g, " ").trim()
+  return singleLine.length > 140 ? `${singleLine.slice(0, 137)}…` : singleLine
+}
+
+function stripRefPrefix(ref: string | null | undefined) {
+  return ref?.replace(/^refs\/(heads|tags)\//, "")
+}
+
+export function mapGitLabEvents(
+  events: GitLabEvent[],
+  projects: Map<number, GitLabProjectRef>
+): ProfileActivityItem[] {
+  const items: ProfileActivityItem[] = []
+
+  for (const event of events) {
+    const project =
+      typeof event.project_id === "number"
+        ? projects.get(event.project_id)
+        : undefined
+    const projectUrl = project?.web_url
+    const action = event.action_name ?? ""
+    const base = {
+      createdAt: event.created_at,
+      id: `gitlab-event-${event.id}`,
+      repoName: project?.path_with_namespace ?? "GitLab",
+    }
+    const targetUrl = (path: string) =>
+      projectUrl ? `${projectUrl}/${path}` : undefined
+
+    if (event.push_data) {
+      const push = event.push_data
+      const refName = stripRefPrefix(push.ref)
+      const commitUrl =
+        push.commit_to && projectUrl
+          ? `${projectUrl}/-/commit/${push.commit_to}`
+          : projectUrl
+            ? `${projectUrl}/-/commits/${refName ?? ""}`.replace(/\/$/, "")
+            : undefined
+      if (commitUrl) {
+        items.push({
+          ...base,
+          category: "Commits",
+          title:
+            push.commit_title ||
+            (push.commit_count && push.commit_count > 1
+              ? `Pushed ${push.commit_count} commits`
+              : `Pushed to ${refName ?? "repository"}`),
+          url: commitUrl,
+        })
+        continue
+      }
+    }
+
+    if (event.target_type === "Note") {
+      const noteable = event.note?.noteable_type
+      const iid = event.note?.noteable_iid
+      const url =
+        (iid
+          ? noteable === "Issue"
+            ? targetUrl(`-/issues/${iid}`)
+            : noteable === "MergeRequest"
+              ? targetUrl(`-/merge_requests/${iid}`)
+              : undefined
+          : undefined) ?? projectUrl
+      const title = truncateTitle(
+        event.note?.body || event.target_title || "Commented on a discussion"
+      )
+      if (url) {
+        items.push({ ...base, category: "Discussions", title, url })
+        continue
+      }
+    }
+
+    if (event.target_type === "Issue" && event.target_iid) {
+      const url = targetUrl(`-/issues/${event.target_iid}`) ?? projectUrl
+      if (url) {
+        items.push({
+          ...base,
+          category: "Issues",
+          status: action === "closed" ? "closed" : "open",
+          title: event.target_title || `Issue #${event.target_iid}`,
+          url,
+        })
+        continue
+      }
+    }
+
+    if (event.target_type === "MergeRequest" && event.target_iid) {
+      const url = targetUrl(`-/merge_requests/${event.target_iid}`) ?? projectUrl
+      if (url) {
+        items.push({
+          ...base,
+          category: "Pull Requests",
+          status:
+            action === "merged"
+              ? "merged"
+              : action === "closed"
+                ? "closed"
+                : "open",
+          title: event.target_title || `Merge request #${event.target_iid}`,
+          url,
+        })
+        continue
+      }
+    }
+
+    if (event.target_type === "Project" && projectUrl && event.target_title) {
+      items.push({
+        ...base,
+        category: "Repositories Created",
+        title: event.target_title,
+        url: projectUrl,
+      })
+    }
+  }
+
+  return items.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  )
+}
+
+export async function getGitLabActivity(
+  user: SessionUser
+): Promise<ProfileActivityItem[]> {
+  const [eventsResponse, projectsResponse] = await Promise.all([
+    gitlabRequest(user, "events?per_page=60"),
+    gitlabRequest(
+      user,
+      "projects?membership=true&order_by=last_activity_at&per_page=100"
+    ),
+  ])
+  const events = (await eventsResponse.json()) as GitLabEvent[]
+  const memberProjects = (await projectsResponse.json()) as GitLabProjectRef[]
+  const projects = new Map(memberProjects.map((project) => [project.id, project]))
+
+  const unknownIds = [
+    ...new Set(
+      events
+        .map((event) => event.project_id)
+        .filter((id): id is number => typeof id === "number" && !projects.has(id))
+    ),
+  ].slice(0, 8)
+
+  await Promise.all(
+    unknownIds.map(async (id) => {
+      try {
+        const response = await gitlabRequest(user, `projects/${id}`)
+        const project = (await response.json()) as GitLabProjectRef
+        projects.set(project.id, project)
+      } catch {
+        // The project may be private or deleted; leave it unresolved.
+      }
+    })
+  )
+
+  return mapGitLabEvents(events, projects)
 }

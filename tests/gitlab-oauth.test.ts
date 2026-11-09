@@ -84,7 +84,7 @@ describe("GitLab.com OAuth", () => {
       accessToken: "gitlab-token",
     })
     expect(isGitLabSession(user)).toBe(true)
-    expect(result.headers.get("location")).toBe("http://localhost:3000/gitlab")
+    expect(result.headers.get("location")).toBe("http://localhost:3000/")
     expect(fetch.mock.calls[0][1].body.get("code_verifier")).toBe(
       decodeSessionCookie(cookie)?.accessToken
     )

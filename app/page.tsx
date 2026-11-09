@@ -1,12 +1,9 @@
-import { redirect } from "next/navigation"
-import { getAuthenticatedUser } from "@/lib/session"
-
 import BrowserContextMenu from "@/components/BrowserContextMenu"
 import Navbar from "@/components/Navbar"
 import HomeActivity from "@/components/HomeActivity"
 import { LoginForm } from "@/components/login-form"
 import TrendingFeed from "@/components/TrendingFeed"
-import { getSessionUser } from "@/lib/session"
+import { getAuthenticatedUser } from "@/lib/session"
 
 type HomePageProps = {
   searchParams: Promise<{ tab?: string; authError?: string }>
@@ -14,9 +11,7 @@ type HomePageProps = {
 
 export default async function Page({ searchParams }: HomePageProps) {
   const params = await searchParams
-  const account = await getAuthenticatedUser()
-  if (account?.provider === "gitlab" && !params.authError) redirect("/gitlab")
-  const user = await getSessionUser()
+  const user = await getAuthenticatedUser()
 
   return (
     <BrowserContextMenu triggerClassName="block min-h-screen w-full">
