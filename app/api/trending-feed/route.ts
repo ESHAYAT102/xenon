@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 
-import { getTrendingFeedPage, getGitLabPopularFeedPage } from "@/lib/trending-feed"
+import { getTrendingFeedPage, getGitLabRandomFeedPage } from "@/lib/trending-feed"
 import { getAuthenticatedUser } from "@/lib/session"
 import { isGitLabSession } from "@/lib/gitlab"
 
@@ -18,10 +18,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "GitLab session expired" }, { status: 401 })
     }
     try {
-      const feed = await getGitLabPopularFeedPage({
-        page: Number.isFinite(page) && page > 0 ? page : 1,
+      const feed = await getGitLabRandomFeedPage({
+        cursor: searchParams.get("cursor") ?? "1",
         perPage: Number.isFinite(limit) && limit > 0 ? limit : 5,
-        randomizeStart: !Number.isFinite(page) || page <= 1,
       })
       return NextResponse.json(feed, { headers: { "Cache-Control": "private, no-store" } })
     } catch {

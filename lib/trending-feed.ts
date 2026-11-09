@@ -198,7 +198,7 @@ export function buildReadmeCaption(
 const feedCache = new Map<string, { data: TrendingFeedPage; timestamp: number }>()
 const FEED_CACHE_TTL = 10 * 60 * 1000
 
-type GitLabPopularProject = {
+type GitLabRandomProject = {
   path: string
   path_with_namespace: string
   description: string | null
@@ -209,23 +209,42 @@ type GitLabPopularProject = {
   namespace: { name: string; full_path: string; avatar_url: string | null }
 }
 
-export async function getGitLabPopularFeedPage(
-  options?: { page?: number; perPage?: number; randomizeStart?: boolean }
+export async function getGitLabRandomFeedPage(
+  options?: { cursor?: string; perPage?: number }
 ): Promise<TrendingFeedPage> {
-  const page = options?.randomizeStart
-    ? 1 + Math.floor(Math.random() * 100)
-    : Math.max(1, options?.page ?? 1)
   const perPage = Math.min(10, Math.max(1, options?.perPage ?? 5))
-  const query = new URLSearchParams({
-    visibility: "public", order_by: "star_count", sort: "desc",
-    page: String(page), per_page: String(perPage),
-  })
-  const response = await fetch(`https://gitlab.com/api/v4/projects?${query}`, {
-    cache: "no-store", signal: AbortSignal.timeout(15000),
-  })
-  if (!response.ok) throw new Error("GitLab projects unavailable")
-  const projects = await response.json() as GitLabPopularProject[]
-  const next = response.headers.get("x-next-page")
+  const poolSize = 10000
+  let step: number
+  let start: number
+  let offset: number
+  if (!options?.cursor || options.cursor === "1") {
+    step = 1 + 2 * Math.floor(Math.random() * (poolSize / 2))
+    if (step % 5 === 0) step = (step + 2) % poolSize
+    start = Math.floor(Math.random() * poolSize)
+    offset = 0
+  } else {
+    const match = /^r:(\d{1,4}):(\d{1,4}):(\d{1,5})$/.exec(options.cursor)
+    if (!match) throw new Error("Invalid GitLab feed cursor")
+    ;[, step, start, offset] = match.map(Number)
+    if (step < 1 || step >= poolSize || step % 2 === 0 || step % 5 === 0 || start >= poolSize || offset >= poolSize) {
+      throw new Error("Invalid GitLab feed cursor")
+    }
+  }
+  const count = Math.min(perPage, poolSize - offset)
+  const pages = Array.from({ length: count }, (_, index) =>
+    ((start + step * (offset + index)) % poolSize) + 1
+  )
+  const projects = (await Promise.all(pages.map(async (page) => {
+    const query = new URLSearchParams({
+      visibility: "public", order_by: "id", sort: "desc",
+      page: String(page), per_page: "1",
+    })
+    const response = await fetch(`https://gitlab.com/api/v4/projects?${query}`, {
+      cache: "no-store", signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok) throw new Error("GitLab projects unavailable")
+    return await response.json() as GitLabRandomProject[]
+  }))).flat()
   const encodeNamespace = (value: string) => value.split("/").map(encodeURIComponent).join("/")
   const items: TrendingFeedItem[] = projects.map((project) => ({
     provider: "gitlab",
@@ -248,7 +267,8 @@ export async function getGitLabPopularFeedPage(
     summary: project.description?.trim() || "No description provided.",
     updatedAt: project.last_activity_at,
   }))
-  return { items, hasMore: Boolean(next && /^\d+$/.test(next)), nextCursor: next && /^\d+$/.test(next) ? next : null }
+  const nextOffset = offset + count
+  return { items, hasMore: nextOffset < poolSize, nextCursor: nextOffset < poolSize ? `r:${step}:${start}:${nextOffset}` : null }
 }
 
 export async function getTrendingFeedPage(

@@ -1,48 +1,39 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getGitLabPopularFeedPage } from "@/lib/trending-feed"
+import { getGitLabRandomFeedPage } from "@/lib/trending-feed"
 
-describe("GitLab popular feed", () => {
+describe("GitLab random feed", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-  it("maps public GitLab projects and advances using GitLab's next-page header", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([{
-      path: "project", path_with_namespace: "group/subgroup/project",
-      description: "A GitLab project", http_url_to_repo: "https://gitlab.com/group/subgroup/project.git",
-      star_count: 12, forks_count: 3, last_activity_at: "2026-01-01T00:00:00Z",
-      namespace: { name: "Subgroup", full_path: "group/subgroup", avatar_url: "/uploads/avatar.png" },
-    }]), { status: 200, headers: { "x-next-page": "3" } }))
+  it("samples individual public projects and continues without repeating positions", async () => {
+    const pages: number[] = []
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      const query = new URL(url).searchParams
+      expect(query.get("visibility")).toBe("public")
+      expect(query.get("order_by")).toBe("id")
+      expect(query.get("per_page")).toBe("1")
+      const page = Number(query.get("page"))
+      pages.push(page)
+      return Response.json([{
+        path: `project-${page}`, path_with_namespace: `group/subgroup/project-${page}`,
+        description: "A project", http_url_to_repo: "https://gitlab.com/group/subgroup/project.git",
+        star_count: 12, forks_count: 3, last_activity_at: "2026-01-01T00:00:00Z",
+        namespace: { name: "Subgroup", full_path: "group/subgroup", avatar_url: "/uploads/avatar.png" },
+      }])
+    })
     vi.stubGlobal("fetch", fetchMock)
-
-    const result = await getGitLabPopularFeedPage({ page: 2, perPage: 5 })
-    expect(result).toMatchObject({ hasMore: true, nextCursor: "3", items: [{
-      provider: "gitlab", repoUrl: "https://gitlab.com/group/subgroup/project",
-      author: { profileUrl: "https://gitlab.com/group/subgroup", avatarUrl: "https://gitlab.com/uploads/avatar.png" },
-      starCount: 12, forkCount: 3,
-    }] })
-    const [url, options] = fetchMock.mock.calls[0]
-    expect(url).toContain("visibility=public")
-    expect(url).toContain("order_by=star_count")
-    expect(url).toContain("page=2")
-    expect(options.headers).toBeUndefined()
+    vi.spyOn(Math, "random").mockReturnValueOnce(0.12).mockReturnValueOnce(0.77)
+    const first = await getGitLabRandomFeedPage({ perPage: 5 })
+    const next = await getGitLabRandomFeedPage({ cursor: first.nextCursor!, perPage: 5 })
+    expect(first.items).toHaveLength(5)
+    expect(next.items).toHaveLength(5)
+    expect(new Set(pages).size).toBe(10)
+    expect(first.items[0]).toMatchObject({ provider: "gitlab", author: { avatarUrl: "https://gitlab.com/uploads/avatar.png" } })
+    expect(first.nextCursor).toMatch(/^r:\d+:\d+:5$/)
   })
 
-  it("reports GitLab errors instead of showing GitHub results", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })))
-    await expect(getGitLabPopularFeedPage()).rejects.toThrow("GitLab projects unavailable")
-  })
-
-  it("varies new feeds while keeping later page requests on their cursor", async () => {
-    const random = vi.spyOn(Math, "random").mockReturnValueOnce(0.12).mockReturnValueOnce(0.77)
-    const fetchMock = vi.fn().mockImplementation(async () => new Response("[]", { status: 200 }))
-    vi.stubGlobal("fetch", fetchMock)
-
-    await getGitLabPopularFeedPage({ page: 1, randomizeStart: true })
-    await getGitLabPopularFeedPage({ page: 1, randomizeStart: true })
-    await getGitLabPopularFeedPage({ page: 14 })
-
-    expect(fetchMock.mock.calls[0][0]).toContain("page=13")
-    expect(fetchMock.mock.calls[1][0]).toContain("page=78")
-    expect(fetchMock.mock.calls[2][0]).toContain("page=14")
-    expect(random).toHaveBeenCalledTimes(2)
+  it("rejects invalid cursors and upstream errors", async () => {
+    await expect(getGitLabRandomFeedPage({ cursor: "r:2:0:5" })).rejects.toThrow("Invalid GitLab feed cursor")
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(null, { status: 503 })))
+    await expect(getGitLabRandomFeedPage()).rejects.toThrow("GitLab projects unavailable")
   })
 })

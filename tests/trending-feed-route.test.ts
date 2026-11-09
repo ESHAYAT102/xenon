@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { getAuthenticatedUser, getTrendingFeedPage, getGitLabPopularFeedPage } = vi.hoisted(() => ({
-  getAuthenticatedUser: vi.fn(), getTrendingFeedPage: vi.fn(), getGitLabPopularFeedPage: vi.fn(),
+const { getAuthenticatedUser, getTrendingFeedPage, getGitLabRandomFeedPage } = vi.hoisted(() => ({
+  getAuthenticatedUser: vi.fn(), getTrendingFeedPage: vi.fn(), getGitLabRandomFeedPage: vi.fn(),
 }))
 vi.mock("@/lib/session", () => ({ getAuthenticatedUser }))
-vi.mock("@/lib/trending-feed", () => ({ getTrendingFeedPage, getGitLabPopularFeedPage }))
+vi.mock("@/lib/trending-feed", () => ({ getTrendingFeedPage, getGitLabRandomFeedPage }))
 import { GET } from "@/app/api/trending-feed/route"
 
 describe("trending feed provider selection", () => {
@@ -12,19 +12,19 @@ describe("trending feed provider selection", () => {
 
   it("uses GitLab for a GitLab session", async () => {
     getAuthenticatedUser.mockResolvedValue({ provider: "gitlab", accessToken: "token", expiresAt: Date.now() + 60_000 })
-    getGitLabPopularFeedPage.mockResolvedValue({ items: [], hasMore: false, nextCursor: null })
-    const response = await GET(new Request("https://xenon.test/api/trending-feed?cursor=2&limit=5"))
+    getGitLabRandomFeedPage.mockResolvedValue({ items: [], hasMore: false, nextCursor: null })
+    const response = await GET(new Request("https://xenon.test/api/trending-feed?cursor=r%3A3%3A20%3A5&limit=5"))
     expect(response.status).toBe(200)
     expect(response.headers.get("cache-control")).toBe("private, no-store")
-    expect(getGitLabPopularFeedPage).toHaveBeenCalledWith({ page: 2, perPage: 5, randomizeStart: false })
+    expect(getGitLabRandomFeedPage).toHaveBeenCalledWith({ cursor: "r:3:20:5", perPage: 5 })
     expect(getTrendingFeedPage).not.toHaveBeenCalled()
   })
 
   it("starts each new GitLab feed at a varied position", async () => {
     getAuthenticatedUser.mockResolvedValue({ provider: "gitlab", accessToken: "token", expiresAt: Date.now() + 60_000 })
-    getGitLabPopularFeedPage.mockResolvedValue({ items: [], hasMore: false, nextCursor: null })
+    getGitLabRandomFeedPage.mockResolvedValue({ items: [], hasMore: false, nextCursor: null })
     await GET(new Request("https://xenon.test/api/trending-feed?cursor=1"))
-    expect(getGitLabPopularFeedPage).toHaveBeenCalledWith({ page: 1, perPage: 5, randomizeStart: true })
+    expect(getGitLabRandomFeedPage).toHaveBeenCalledWith({ cursor: "1", perPage: 5 })
   })
 
   it("keeps GitHub sessions on the GitHub feed", async () => {
@@ -33,7 +33,7 @@ describe("trending feed provider selection", () => {
     getTrendingFeedPage.mockResolvedValue({ items: [], hasMore: false, nextCursor: null })
     await GET(new Request("https://xenon.test/api/trending-feed"))
     expect(getTrendingFeedPage).toHaveBeenCalledWith(user, { page: 1, perPage: 5 })
-    expect(getGitLabPopularFeedPage).not.toHaveBeenCalled()
+    expect(getGitLabRandomFeedPage).not.toHaveBeenCalled()
   })
 
   it("does not fall back to GitHub when a GitLab session expires", async () => {
