@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
+import { getBaseUrl } from "@/lib/agent-discovery"
 import { encodeSessionCookie, oauthStateCookieOptions } from "@/lib/session"
 import { GITLAB_ORIGIN, GITLAB_STATE_COOKIE } from "@/lib/gitlab"
 
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest) {
   const clientId = process.env.GITLAB_CLIENT_ID
   if (!clientId || !process.env.GITLAB_CLIENT_SECRET) {
     return NextResponse.redirect(
-      new URL("/?authError=missing_gitlab_env", request.url)
+      new URL("/?authError=missing_gitlab_env", getBaseUrl(request))
     )
   }
   const state = randomBytes(32).toString("base64url")
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
   const url = new URL("/oauth/authorize", GITLAB_ORIGIN)
   url.search = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: new URL("/api/auth/gitlab/callback", request.nextUrl.origin)
+    redirect_uri: new URL("/api/auth/gitlab/callback", getBaseUrl(request))
       .href,
     response_type: "code",
     scope: "read_api",

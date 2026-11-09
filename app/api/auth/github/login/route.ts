@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { getBaseUrl } from "@/lib/agent-discovery"
 import {
   createOAuthState,
   OAUTH_STATE_COOKIE_NAME,
@@ -21,11 +22,16 @@ export async function GET(request: NextRequest) {
   const clientId = process.env.GITHUB_CLIENT_ID
 
   if (!clientId) {
-    return NextResponse.redirect(new URL("/?authError=missing_client_id", request.url))
+    return NextResponse.redirect(
+      new URL("/?authError=missing_client_id", getBaseUrl(request))
+    )
   }
 
   const callbackUrl = request.nextUrl.searchParams.get("callbackUrl") || "/"
-  const redirectUri = new URL("/api/auth/github/callback", request.nextUrl.origin)
+  const redirectUri = new URL(
+    "/api/auth/github/callback",
+    getBaseUrl(request)
+  )
   const { cookieValue, state } = createOAuthState(callbackUrl)
 
   const githubUrl = new URL("https://github.com/login/oauth/authorize")

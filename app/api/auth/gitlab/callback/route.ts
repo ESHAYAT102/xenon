@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { getBaseUrl } from "@/lib/agent-discovery"
 import {
   decodeSessionCookie,
   encodeSessionCookie,
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
   )
   const finish = (path: string) => {
     const response = NextResponse.redirect(
-      new URL(path, request.nextUrl.origin)
+      new URL(path, getBaseUrl(request))
     )
     response.cookies.set(GITLAB_STATE_COOKIE, "", {
       ...oauthStateCookieOptions,
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
         code_verifier: pending.accessToken,
         redirect_uri: new URL(
           "/api/auth/gitlab/callback",
-          request.nextUrl.origin
+          getBaseUrl(request)
         ).href,
       }),
       cache: "no-store",

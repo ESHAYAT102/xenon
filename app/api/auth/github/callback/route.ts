@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { getBaseUrl } from "@/lib/agent-discovery"
 import {
   decodeOAuthState,
   encodeSessionCookie,
@@ -35,7 +36,7 @@ function redirectWithError(
   callbackUrl: string,
   error: string
 ) {
-  const url = new URL(callbackUrl, request.nextUrl.origin)
+  const url = new URL(callbackUrl, getBaseUrl(request))
   url.searchParams.set("authError", error)
   return NextResponse.redirect(url)
 }
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
 
   const redirectUri = new URL(
     "/api/auth/github/callback",
-    request.nextUrl.origin
+    getBaseUrl(request)
   )
 
   const tokenResponse = await fetch(
@@ -138,7 +139,7 @@ export async function GET(request: NextRequest) {
   }
 
   const response = NextResponse.redirect(
-    new URL(callbackUrl, request.nextUrl.origin)
+    new URL(callbackUrl, getBaseUrl(request))
   )
   response.cookies.set(
     SESSION_COOKIE_NAME,
