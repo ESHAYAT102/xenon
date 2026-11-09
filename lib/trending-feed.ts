@@ -209,42 +209,92 @@ type GitLabRandomProject = {
   namespace: { name: string; full_path: string; avatar_url: string | null }
 }
 
+const GITLAB_MIN_STARS = 50
+const GITLAB_FEED_REFRESH_MS = 10 * 60 * 1000
+const GITLAB_SNAPSHOT_TTL_MS = 60 * 60 * 1000
+const gitlabSnapshots = new Map<string, { projects: GitLabRandomProject[]; createdAt: number }>()
+let latestGitLabSnapshot: string | null = null
+let loadingGitLabSnapshot: Promise<string> | null = null
+
+async function getGitLabSnapshot(): Promise<string> {
+  const now = Date.now()
+  for (const [id, snapshot] of gitlabSnapshots) {
+    if (now - snapshot.createdAt > GITLAB_SNAPSHOT_TTL_MS) gitlabSnapshots.delete(id)
+  }
+  const latest = latestGitLabSnapshot && gitlabSnapshots.get(latestGitLabSnapshot)
+  if (latest && now - latest.createdAt < GITLAB_FEED_REFRESH_MS) return latestGitLabSnapshot!
+  if (loadingGitLabSnapshot) return loadingGitLabSnapshot
+
+  loadingGitLabSnapshot = (async () => {
+    const projects: GitLabRandomProject[] = []
+    const seen = new Set<string>()
+    // GitLab sorts by stars but does not provide a minimum-star filter.
+    for (let first = 1; first <= 100; first += 5) {
+      const pages = await Promise.all(Array.from({ length: 5 }, async (_, index) => {
+        const query = new URLSearchParams({ visibility: "public", order_by: "star_count", sort: "desc", page: String(first + index), per_page: "100" })
+        const response = await fetch(`https://gitlab.com/api/v4/projects?${query}`, { cache: "no-store", signal: AbortSignal.timeout(15000) })
+        if (!response.ok) throw new Error("GitLab projects unavailable")
+        return await response.json() as GitLabRandomProject[]
+      }))
+      let complete = false
+      for (const page of pages) {
+        for (const project of page) {
+          if (typeof project.star_count !== "number" || project.star_count < GITLAB_MIN_STARS) { complete = true; break }
+          if (!seen.has(project.path_with_namespace)) {
+            seen.add(project.path_with_namespace)
+            projects.push(project)
+          }
+        }
+        if (page.length < 100) complete = true
+        if (complete) break
+      }
+      if (complete) break
+    }
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    gitlabSnapshots.set(id, { projects, createdAt: Date.now() })
+    latestGitLabSnapshot = id
+    return id
+  })()
+  try { return await loadingGitLabSnapshot } finally { loadingGitLabSnapshot = null }
+}
+
+function gcd(a: number, b: number): number {
+  while (b) [a, b] = [b, a % b]
+  return a
+}
+
 export async function getGitLabRandomFeedPage(
   options?: { cursor?: string; perPage?: number }
 ): Promise<TrendingFeedPage> {
   const perPage = Math.min(10, Math.max(1, options?.perPage ?? 5))
-  const poolSize = 10000
+  let snapshotId: string
   let step: number
   let start: number
   let offset: number
   if (!options?.cursor || options.cursor === "1") {
-    step = 1 + 2 * Math.floor(Math.random() * (poolSize / 2))
-    if (step % 5 === 0) step = (step + 2) % poolSize
+    snapshotId = await getGitLabSnapshot()
+    const poolSize = gitlabSnapshots.get(snapshotId)!.projects.length
+    if (!poolSize) return { items: [], hasMore: false, nextCursor: null }
+    step = 1 + Math.floor(Math.random() * poolSize)
+    while (gcd(step, poolSize) !== 1) step = step % poolSize + 1
     start = Math.floor(Math.random() * poolSize)
     offset = 0
   } else {
-    const match = /^r:(\d{1,4}):(\d{1,4}):(\d{1,5})$/.exec(options.cursor)
+    const match = /^s:([a-z0-9]{1,24}):(\d{1,5}):(\d{1,5}):(\d{1,5})$/.exec(options.cursor)
     if (!match) throw new Error("Invalid GitLab feed cursor")
-    ;[, step, start, offset] = match.map(Number)
-    if (step < 1 || step >= poolSize || step % 2 === 0 || step % 5 === 0 || start >= poolSize || offset >= poolSize) {
+    snapshotId = match[1]
+    ;[step, start, offset] = match.slice(2).map(Number)
+  }
+  const snapshot = gitlabSnapshots.get(snapshotId)
+  if (!snapshot || Date.now() - snapshot.createdAt > GITLAB_SNAPSHOT_TTL_MS) throw new Error("GitLab feed expired")
+  const poolSize = snapshot.projects.length
+  if (step < 1 || step > poolSize || gcd(step, poolSize) !== 1 || start >= poolSize || offset >= poolSize) {
       throw new Error("Invalid GitLab feed cursor")
-    }
   }
   const count = Math.min(perPage, poolSize - offset)
-  const pages = Array.from({ length: count }, (_, index) =>
-    ((start + step * (offset + index)) % poolSize) + 1
+  const projects = Array.from({ length: count }, (_, index) =>
+    snapshot.projects[(start + step * (offset + index)) % poolSize]
   )
-  const projects = (await Promise.all(pages.map(async (page) => {
-    const query = new URLSearchParams({
-      visibility: "public", order_by: "id", sort: "desc",
-      page: String(page), per_page: "1",
-    })
-    const response = await fetch(`https://gitlab.com/api/v4/projects?${query}`, {
-      cache: "no-store", signal: AbortSignal.timeout(15000),
-    })
-    if (!response.ok) throw new Error("GitLab projects unavailable")
-    return await response.json() as GitLabRandomProject[]
-  }))).flat()
   const encodeNamespace = (value: string) => value.split("/").map(encodeURIComponent).join("/")
   const items: TrendingFeedItem[] = projects.map((project) => ({
     provider: "gitlab",
@@ -268,7 +318,7 @@ export async function getGitLabRandomFeedPage(
     updatedAt: project.last_activity_at,
   }))
   const nextOffset = offset + count
-  return { items, hasMore: nextOffset < poolSize, nextCursor: nextOffset < poolSize ? `r:${step}:${start}:${nextOffset}` : null }
+  return { items, hasMore: nextOffset < poolSize, nextCursor: nextOffset < poolSize ? `s:${snapshotId}:${step}:${start}:${nextOffset}` : null }
 }
 
 export async function getTrendingFeedPage(
