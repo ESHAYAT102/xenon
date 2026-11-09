@@ -21,6 +21,7 @@ import type { TrendingFeedPage } from "@/lib/trending-feed"
 type TrendingFeedProps = {
   initialPage?: TrendingFeedPage
   pageSize?: number
+  provider?: "github" | "gitlab"
 }
 
 function TrendingFeedPost({
@@ -31,7 +32,8 @@ function TrendingFeedPost({
   const router = useRouter()
 
   const navigateToRepo = useCallback(() => {
-    router.push(item.repoUrl)
+    if (item.repoUrl.startsWith("/")) router.push(item.repoUrl)
+    else window.location.assign(item.repoUrl)
   }, [item.repoUrl, router])
 
   const isInteractiveTarget = (target: EventTarget | null) => {
@@ -136,7 +138,11 @@ function TrendingFeedPost({
         </div>
 
         <div className="pt-1">
-          <RepositoryEngagementActions
+          {item.provider === "gitlab" ? (
+            <p className="text-sm text-muted-foreground">
+              {item.starCount.toLocaleString()} stars · {item.forkCount.toLocaleString()} forks
+            </p>
+          ) : <RepositoryEngagementActions
             canFork={item.canFork}
             cloneUrl={item.cloneUrl}
             compact
@@ -145,7 +151,7 @@ function TrendingFeedPost({
             initialStarCount={item.starCount}
             owner={item.author.login}
             repo={item.repoName}
-          />
+          />}
         </div>
       </div>
     </article>
@@ -189,8 +195,9 @@ const clientFeedCache = new Map<
 export default function TrendingFeed({
   initialPage,
   pageSize = 5,
+  provider = "github",
 }: TrendingFeedProps) {
-  const cacheKey = `trending:${pageSize}`
+  const cacheKey = `trending:${provider}:${pageSize}`
   const cached = clientFeedCache.get(cacheKey)
 
   const [items, setItems] = useState(cached?.items ?? initialPage?.items ?? [])
@@ -305,7 +312,7 @@ export default function TrendingFeed({
     <section className="w-full space-y-4">
       <div className="space-y-1 px-1">
         <h2 className="text-2xl font-semibold tracking-tight">
-          Trending repositories
+          {provider === "gitlab" ? "Popular GitLab repositories" : "Trending repositories"}
         </h2>
       </div>
 

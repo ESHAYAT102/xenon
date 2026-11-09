@@ -14,6 +14,7 @@ import {
 } from "@/lib/github"
 
 export type TrendingFeedItem = {
+  provider?: "github" | "gitlab"
   author: {
     avatarUrl: string | null
     login: string
@@ -196,6 +197,57 @@ export function buildReadmeCaption(
 
 const feedCache = new Map<string, { data: TrendingFeedPage; timestamp: number }>()
 const FEED_CACHE_TTL = 10 * 60 * 1000
+
+type GitLabPopularProject = {
+  path: string
+  path_with_namespace: string
+  description: string | null
+  http_url_to_repo: string
+  star_count: number
+  forks_count: number
+  last_activity_at: string
+  namespace: { name: string; full_path: string; avatar_url: string | null }
+}
+
+export async function getGitLabPopularFeedPage(
+  options?: { page?: number; perPage?: number }
+): Promise<TrendingFeedPage> {
+  const page = Math.max(1, options?.page ?? 1)
+  const perPage = Math.min(10, Math.max(1, options?.perPage ?? 5))
+  const query = new URLSearchParams({
+    visibility: "public", order_by: "star_count", sort: "desc",
+    page: String(page), per_page: String(perPage),
+  })
+  const response = await fetch(`https://gitlab.com/api/v4/projects?${query}`, {
+    cache: "no-store", signal: AbortSignal.timeout(15000),
+  })
+  if (!response.ok) throw new Error("GitLab projects unavailable")
+  const projects = await response.json() as GitLabPopularProject[]
+  const next = response.headers.get("x-next-page")
+  const encodeNamespace = (value: string) => value.split("/").map(encodeURIComponent).join("/")
+  const items: TrendingFeedItem[] = projects.map((project) => ({
+    provider: "gitlab",
+    author: {
+      avatarUrl: project.namespace.avatar_url
+        ? new URL(project.namespace.avatar_url, "https://gitlab.com").href
+        : null,
+      login: project.namespace.full_path,
+      name: project.namespace.name,
+      profileUrl: `https://gitlab.com/${encodeNamespace(project.namespace.full_path)}`,
+    },
+    canFork: false,
+    cloneUrl: project.http_url_to_repo,
+    forkCount: project.forks_count,
+    isStarred: false,
+    media: null,
+    repoName: project.path,
+    repoUrl: `https://gitlab.com/${encodeNamespace(project.path_with_namespace)}`,
+    starCount: project.star_count,
+    summary: project.description?.trim() || "No description provided.",
+    updatedAt: project.last_activity_at,
+  }))
+  return { items, hasMore: Boolean(next && /^\d+$/.test(next)), nextCursor: next && /^\d+$/.test(next) ? next : null }
+}
 
 export async function getTrendingFeedPage(
   sessionUser: SessionUser | null,

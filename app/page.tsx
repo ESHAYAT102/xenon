@@ -30,7 +30,7 @@ export default async function Page({ searchParams }: HomePageProps) {
               </div>
 
               <div className="space-y-6">
-                <TrendingFeed />
+                <TrendingFeed key={user.provider ?? "github"} provider={user.provider === "gitlab" ? "gitlab" : "github"} />
               </div>
             </>
           ) : (
