@@ -21,6 +21,7 @@ export async function GET(request: Request) {
       const feed = await getGitLabPopularFeedPage({
         page: Number.isFinite(page) && page > 0 ? page : 1,
         perPage: Number.isFinite(limit) && limit > 0 ? limit : 5,
+        randomizeStart: !Number.isFinite(page) || page <= 1,
       })
       return NextResponse.json(feed, { headers: { "Cache-Control": "private, no-store" } })
     } catch {

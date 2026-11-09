@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { getGitLabPopularFeedPage } from "@/lib/trending-feed"
 
 describe("GitLab popular feed", () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
   it("maps public GitLab projects and advances using GitLab's next-page header", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([{
@@ -29,5 +29,20 @@ describe("GitLab popular feed", () => {
   it("reports GitLab errors instead of showing GitHub results", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })))
     await expect(getGitLabPopularFeedPage()).rejects.toThrow("GitLab projects unavailable")
+  })
+
+  it("varies new feeds while keeping later page requests on their cursor", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValueOnce(0.12).mockReturnValueOnce(0.77)
+    const fetchMock = vi.fn().mockImplementation(async () => new Response("[]", { status: 200 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await getGitLabPopularFeedPage({ page: 1, randomizeStart: true })
+    await getGitLabPopularFeedPage({ page: 1, randomizeStart: true })
+    await getGitLabPopularFeedPage({ page: 14 })
+
+    expect(fetchMock.mock.calls[0][0]).toContain("page=13")
+    expect(fetchMock.mock.calls[1][0]).toContain("page=78")
+    expect(fetchMock.mock.calls[2][0]).toContain("page=14")
+    expect(random).toHaveBeenCalledTimes(2)
   })
 })

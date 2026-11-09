@@ -16,8 +16,15 @@ describe("trending feed provider selection", () => {
     const response = await GET(new Request("https://xenon.test/api/trending-feed?cursor=2&limit=5"))
     expect(response.status).toBe(200)
     expect(response.headers.get("cache-control")).toBe("private, no-store")
-    expect(getGitLabPopularFeedPage).toHaveBeenCalledWith({ page: 2, perPage: 5 })
+    expect(getGitLabPopularFeedPage).toHaveBeenCalledWith({ page: 2, perPage: 5, randomizeStart: false })
     expect(getTrendingFeedPage).not.toHaveBeenCalled()
+  })
+
+  it("starts each new GitLab feed at a varied position", async () => {
+    getAuthenticatedUser.mockResolvedValue({ provider: "gitlab", accessToken: "token", expiresAt: Date.now() + 60_000 })
+    getGitLabPopularFeedPage.mockResolvedValue({ items: [], hasMore: false, nextCursor: null })
+    await GET(new Request("https://xenon.test/api/trending-feed?cursor=1"))
+    expect(getGitLabPopularFeedPage).toHaveBeenCalledWith({ page: 1, perPage: 5, randomizeStart: true })
   })
 
   it("keeps GitHub sessions on the GitHub feed", async () => {

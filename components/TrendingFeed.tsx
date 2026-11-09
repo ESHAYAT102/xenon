@@ -198,7 +198,7 @@ export default function TrendingFeed({
   provider = "github",
 }: TrendingFeedProps) {
   const cacheKey = `trending:${provider}:${pageSize}`
-  const cached = clientFeedCache.get(cacheKey)
+  const cached = provider === "github" ? clientFeedCache.get(cacheKey) : undefined
 
   const [items, setItems] = useState(cached?.items ?? initialPage?.items ?? [])
   const [nextCursor, setNextCursor] = useState(
@@ -276,8 +276,10 @@ export default function TrendingFeed({
   }, [cached, initialPage, pageSize])
 
   useEffect(() => {
-    clientFeedCache.set(cacheKey, { items, nextCursor, hasMore })
-  }, [cacheKey, items, nextCursor, hasMore])
+    if (provider === "github") {
+      clientFeedCache.set(cacheKey, { items, nextCursor, hasMore })
+    }
+  }, [provider, cacheKey, items, nextCursor, hasMore])
 
   const loadMore = async () => {
     if (isLoadingMore || !hasMore || !nextCursor) {
@@ -297,7 +299,10 @@ export default function TrendingFeed({
       }
 
       const data = (await response.json()) as TrendingFeedPage
-      setItems((current) => [...current, ...data.items])
+      setItems((current) => {
+        const existing = new Set(current.map((item) => item.repoUrl))
+        return [...current, ...data.items.filter((item) => !existing.has(item.repoUrl))]
+      })
       setNextCursor(data.nextCursor ?? "1")
       setHasMore(data.hasMore)
     } catch {
@@ -312,7 +317,7 @@ export default function TrendingFeed({
     <section className="w-full space-y-4">
       <div className="space-y-1 px-1">
         <h2 className="text-2xl font-semibold tracking-tight">
-          {provider === "gitlab" ? "Popular GitLab repositories" : "Trending repositories"}
+          Trending repositories
         </h2>
       </div>
 

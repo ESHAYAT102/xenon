@@ -210,9 +210,11 @@ type GitLabPopularProject = {
 }
 
 export async function getGitLabPopularFeedPage(
-  options?: { page?: number; perPage?: number }
+  options?: { page?: number; perPage?: number; randomizeStart?: boolean }
 ): Promise<TrendingFeedPage> {
-  const page = Math.max(1, options?.page ?? 1)
+  const page = options?.randomizeStart
+    ? 1 + Math.floor(Math.random() * 100)
+    : Math.max(1, options?.page ?? 1)
   const perPage = Math.min(10, Math.max(1, options?.perPage ?? 5))
   const query = new URLSearchParams({
     visibility: "public", order_by: "star_count", sort: "desc",
