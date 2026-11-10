@@ -78,6 +78,16 @@ export default async function RootLayout({
           src="https://cloud.umami.is/script.js"
           data-website-id="d67f8207-6850-461e-9db7-c1f6d0617387"
         />
+        <Script
+          async
+          src="https://plausible.eshayat.com/js/pa-1tGRicnAqsmMNr_GWFDKY.js"
+        />
+        <Script
+          id="plausible-init"
+          dangerouslySetInnerHTML={{
+            __html: `window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()`,
+          }}
+        />
         <AuthProvider user={user ? { ...user, accessToken: "" } : null}>
           <ThemeProvider disableHotkeys={disableBrowserExtras}>
             {!disableBrowserExtras ? <AppKeyboardShortcuts /> : null}
