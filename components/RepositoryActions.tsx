@@ -20,6 +20,9 @@ type RepositoryActionsProps = {
   branchButton?: ReactNode
   fullName: string
   htmlUrl: string
+  provider?: "github" | "gitlab"
+  repoName?: string
+  sshUrl?: string
 }
 
 export default function RepositoryActions({
@@ -27,22 +30,34 @@ export default function RepositoryActions({
   branchButton,
   fullName,
   htmlUrl,
+  provider = "github",
+  repoName,
+  sshUrl,
 }: RepositoryActionsProps) {
+  const isGitLab = provider === "gitlab"
   const [protocol, setProtocol] = useState<"https" | "ssh" | "gh">("https")
   const [copied, setCopied] = useState(false)
 
   const cloneUrl = useMemo(() => {
     if (protocol === "ssh") {
-      return `git clone git@github.com:${fullName}.git`
+      return isGitLab && sshUrl
+        ? `git clone ${sshUrl}`
+        : `git clone git@github.com:${fullName}.git`
     }
     if (protocol === "gh") {
-      return `gh repo clone ${fullName}`
+      return isGitLab ? `glab repo clone ${fullName}` : `gh repo clone ${fullName}`
     }
 
     return `git clone ${htmlUrl}.git`
-  }, [fullName, htmlUrl, protocol])
+  }, [fullName, htmlUrl, isGitLab, protocol, sshUrl])
 
-  const zipUrl = `${htmlUrl}/archive/refs/heads/${branch}.zip`
+  const archiveName = `${repoName ?? fullName.split("/").pop()}-${branch}`.replace(
+    /\//g,
+    "-"
+  )
+  const zipUrl = isGitLab
+    ? `${htmlUrl}/-/archive/${encodeURIComponent(branch)}/${encodeURIComponent(archiveName)}.zip`
+    : `${htmlUrl}/archive/refs/heads/${branch}.zip`
   const desktopUrl = `x-github-client://openRepo/${htmlUrl}`
 
   const copyCloneUrl = async () => {
@@ -78,7 +93,7 @@ export default function RepositoryActions({
         data-repo-action-copy-url
         onClick={copyRepoUrl}
       >
-        Copy GitHub URL
+        Copy {isGitLab ? "GitLab" : "GitHub"} URL
       </button>
       <button
         type="button"
@@ -173,15 +188,17 @@ export default function RepositoryActions({
                   className="flex items-center gap-2 text-sm text-muted-foreground transition hover:text-foreground"
                 >
                   <Link2 className="size-4" />
-                  Open on GitHub
+                  Open on {isGitLab ? "GitLab" : "GitHub"}
                 </A>
-                <A
-                  href={desktopUrl}
-                  className="flex items-center gap-2 text-sm text-muted-foreground transition hover:text-foreground"
-                >
-                  <Laptop className="size-4" />
-                  Open with GitHub Desktop
-                </A>
+                {isGitLab ? null : (
+                  <A
+                    href={desktopUrl}
+                    className="flex items-center gap-2 text-sm text-muted-foreground transition hover:text-foreground"
+                  >
+                    <Laptop className="size-4" />
+                    Open with GitHub Desktop
+                  </A>
+                )}
               </div>
             </div>
           </div>

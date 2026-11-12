@@ -63,6 +63,7 @@ type RepositoryFilePreviewProps = {
   branch: string
   canEdit: boolean
   owner: string
+  provider?: "github" | "gitlab"
   readme: {
     htmlUrl: string
     markdown: string
@@ -155,6 +156,7 @@ export default function RepositoryFilePreview({
   branch,
   canEdit,
   owner,
+  provider = "github",
   readme,
   repo,
   selectedItem,
@@ -205,6 +207,7 @@ export default function RepositoryFilePreview({
       branch={branch}
       canEdit={canEdit}
       owner={owner}
+      provider={provider}
       repo={repo}
       target={target}
     />
@@ -215,15 +218,18 @@ function RepositoryFilePreviewContent({
   branch,
   canEdit,
   owner,
+  provider,
   repo,
   target,
 }: {
   branch: string
   canEdit: boolean
   owner: string
+  provider: "github" | "gitlab"
   repo: string
   target: PreviewTarget
 }) {
+  const providerName = provider === "gitlab" ? "GitLab" : "GitHub"
   const router = useRouter()
   const [previewMode, setPreviewMode] = useState<PreviewMode>("preview")
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false)
@@ -542,7 +548,7 @@ function RepositoryFilePreviewContent({
                   {target.htmlUrl ? (
                     <DropdownMenuItem onClick={handleOpenGitHub}>
                       <SquareArrowOutUpRight />
-                      Open in GitHub
+                      Open in {providerName}
                     </DropdownMenuItem>
                   ) : null}
                   <DropdownMenuSeparator />
@@ -706,8 +712,8 @@ function RepositoryFilePreviewContent({
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex size-8 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                  aria-label="Open file on GitHub"
-                  title="Open file on GitHub"
+                  aria-label={`Open file on ${providerName}`}
+                  title={`Open file on ${providerName}`}
                 >
                   <SquareArrowOutUpRight className="size-4" />
                 </A>
@@ -739,6 +745,7 @@ function RepositoryFilePreviewContent({
               branch,
               filePath: target.path,
               owner,
+              provider,
               repo,
             }}
           />

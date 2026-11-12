@@ -15,7 +15,14 @@ import {
   getGitHubStarredRepositories,
 } from "@/lib/github"
 import { getGitHubContributions } from "@/lib/get-cached-contributions"
-import { getSessionUser } from "@/lib/session"
+import { notFound, redirect } from "next/navigation"
+import GitLabProfileView from "@/components/GitLabProfileView"
+import { isGitLabSession } from "@/lib/gitlab"
+import {
+  buildGitLabProjectPath,
+  getGitLabProfilePageData,
+} from "@/lib/gitlab-repository"
+import { getAuthenticatedUser, getSessionUser } from "@/lib/session"
 import A from "@/components/A"
 
 type ProfilePageProps = {
@@ -30,6 +37,16 @@ export const revalidate = 0
 
 export default async function ProfilePage({ params }: ProfilePageProps) {
   const { username } = await params
+  const authenticatedUser = await getAuthenticatedUser()
+  if (authenticatedUser?.provider === "gitlab") {
+    if (!isGitLabSession(authenticatedUser)) redirect("/api/auth/gitlab/login")
+    const gitlabProfile = await getGitLabProfilePageData(
+      authenticatedUser,
+      buildGitLabProjectPath(username)
+    )
+    if (!gitlabProfile) notFound()
+    return <GitLabProfileView data={gitlabProfile} />
+  }
   const sessionUser = await getSessionUser()
   const profileData = await getGitHubProfilePageData(username, sessionUser)
   const profileGitHubUrl = `https://github.com/${encodeURIComponent(username)}`

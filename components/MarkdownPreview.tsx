@@ -21,6 +21,7 @@ type MarkdownPreviewProps = {
     branch: string
     filePath: string
     owner: string
+    provider?: "github" | "gitlab"
     repo: string
   }
 }
@@ -88,6 +89,15 @@ function resolveMarkdownUrl(
     : [baseDirectory, value].filter(Boolean).join("/")
   const normalizedPath = normalizePath(relativePath)
 
+  if (repositoryContext.provider === "gitlab") {
+    const query = new URLSearchParams({
+      path: normalizedPath,
+      project: `${repositoryContext.owner}/${repositoryContext.repo}`,
+      ref: repositoryContext.branch,
+    })
+    return `/api/gitlab-raw?${query.toString()}`
+  }
+
   return `https://raw.githubusercontent.com/${repositoryContext.owner}/${repositoryContext.repo}/${repositoryContext.branch}/${normalizedPath}`
 }
 
@@ -148,6 +158,27 @@ function resolveGitHubRepositoryLink(value: string) {
             ? pathSegments.map(decodeURIComponent).join("/")
             : undefined,
         repo: decodeURIComponent(segments[1]),
+      })
+    }
+
+    const gitlabMarker = segments.indexOf("-")
+    if (
+      url.hostname === "gitlab.com" &&
+      gitlabMarker >= 2 &&
+      ["blob", "tree", "raw"].includes(segments[gitlabMarker + 1]) &&
+      segments[gitlabMarker + 2]
+    ) {
+      const projectSegments = segments.slice(0, gitlabMarker).map(decodeURIComponent)
+      const pathSegments = segments.slice(gitlabMarker + 3)
+      return buildRepositoryFileHref({
+        branch: decodeURIComponent(segments[gitlabMarker + 2]),
+        hash: url.hash,
+        owner: projectSegments.slice(0, -1).join("/"),
+        path:
+          pathSegments.length > 0
+            ? pathSegments.map(decodeURIComponent).join("/")
+            : undefined,
+        repo: projectSegments[projectSegments.length - 1],
       })
     }
 

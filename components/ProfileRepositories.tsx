@@ -329,7 +329,10 @@ export default function ProfileRepositories({
                         }}
                       >
                         <SquareArrowOutUpRight />
-                        Open in GitHub
+                        Open in{" "}
+                        {repository.html_url.startsWith("https://gitlab.com")
+                          ? "GitLab"
+                          : "GitHub"}
                       </ContextMenuItem>
                       <ContextMenuItem
                         onClick={() => {

@@ -31,6 +31,7 @@ type RepositoryTabsProps = {
   issueCount: number
   latestRelease: { tag_name: string } | null
   pullRequestCount: number
+  pullRequestLabel?: string
   repo: string
   resolvedBranch: string
   username: string
@@ -53,6 +54,7 @@ export default function RepositoryTabs({
   issueCount,
   latestRelease,
   pullRequestCount,
+  pullRequestLabel = "Pull Requests",
   repo,
   resolvedBranch,
   username,
@@ -138,7 +140,7 @@ export default function RepositoryTabs({
             data-repo-tab-pulls
           >
             <GitPullRequest className="size-4" />
-            Pull Requests
+            {pullRequestLabel}
             <span className="text-xs text-muted-foreground">
               {pullRequestCount}
             </span>

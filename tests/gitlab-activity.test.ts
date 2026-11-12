@@ -35,6 +35,7 @@ describe("mapGitLabEvents", () => {
       category: "Commits",
       title: "Fix the thing",
       url: "https://gitlab.com/eshayat/xenon/-/commit/abc123",
+      internalUrl: expect.stringMatching(/^\/eshayat\/xenon\?tab=commits/),
       repoName: "eshayat/xenon",
     })
   })

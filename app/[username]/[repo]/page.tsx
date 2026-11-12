@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import {
   ChevronRight,
   CircleDot,
@@ -55,7 +55,24 @@ import {
   getGitHubRepositoryReleases,
   isGitHubRepositoryStarred,
 } from "@/lib/github"
-import { getSessionUser } from "@/lib/session"
+import { isGitLabSession } from "@/lib/gitlab"
+import {
+  buildGitLabProjectPath,
+  getGitLabProfilePageData,
+  getGitLabRepositoryBranches,
+  getGitLabRepositoryCommitCount,
+  getGitLabRepositoryCommits,
+  getGitLabRepositoryIssueCount,
+  getGitLabRepositoryIssues,
+  getGitLabRepositoryLanguages,
+  getGitLabRepositoryMergeRequestCount,
+  getGitLabRepositoryMergeRequests,
+  getGitLabRepositoryPageData,
+  getGitLabRepositoryReleases,
+  type GitLabRepository,
+} from "@/lib/gitlab-repository"
+import GitLabProfileView from "@/components/GitLabProfileView"
+import { getAuthenticatedUser, getSessionUser } from "@/lib/session"
 
 type RepositoryPageProps = {
   params: Promise<{
@@ -172,7 +189,15 @@ export default async function RepositoryPage({
   const { username, repo } = await params
   const { branch, commit, discussion, path, tab, issue, pr } =
     await searchParams
-  const sessionUser = await getSessionUser()
+  const authenticatedUser = await getAuthenticatedUser()
+  if (authenticatedUser?.provider === "gitlab" && !isGitLabSession(authenticatedUser)) {
+    redirect("/api/auth/gitlab/login")
+  }
+  const gitlabUser = isGitLabSession(authenticatedUser) ? authenticatedUser : null
+  const gitlabProjectPath = gitlabUser
+    ? buildGitLabProjectPath(username, repo)
+    : null
+  const sessionUser = gitlabUser ? null : await getSessionUser()
   const commitRef = commit?.trim() || undefined
   const isAuthenticated = Boolean(sessionUser?.accessToken)
   const requestedGitHubUrl = buildRequestedGitHubUrl({
@@ -187,7 +212,36 @@ export default async function RepositoryPage({
     username,
   })
 
-  const [unreadNotifications, repositoryPageData, branches] = await Promise.all(
+  const gitlabPageData =
+    gitlabUser && gitlabProjectPath
+      ? await getGitLabRepositoryPageData(
+          gitlabUser,
+          gitlabProjectPath,
+          path,
+          commitRef ?? branch
+        )
+      : null
+
+  if (gitlabUser && gitlabProjectPath && !gitlabPageData) {
+    // Nested GitLab groups share this route shape with projects.
+    const profileData = await getGitLabProfilePageData(
+      gitlabUser,
+      gitlabProjectPath
+    )
+    if (profileData) return <GitLabProfileView data={profileData} />
+    notFound()
+  }
+
+  const gitlabRepository = (gitlabPageData?.repository ??
+    null) as GitLabRepository | null
+
+  const [unreadNotifications, repositoryPageData, branches] = gitlabPageData && gitlabRepository
+    ? [
+        [] as Awaited<ReturnType<typeof getGitHubNotifications>>,
+        gitlabPageData,
+        await getGitLabRepositoryBranches(gitlabUser, gitlabRepository),
+      ] as const
+    : await Promise.all(
     [
       isAuthenticated
         ? getGitHubNotifications(sessionUser, { unreadOnly: true })
@@ -203,7 +257,7 @@ export default async function RepositoryPage({
     ]
   )
 
-  const isStarred = isAuthenticated
+  const isStarred = !gitlabUser && isAuthenticated
     ? await isGitHubRepositoryStarred(sessionUser, username, repo)
     : false
 
@@ -268,9 +322,12 @@ export default async function RepositoryPage({
 
   const resolvedBranch = branch ?? repository.default_branch ?? "main"
   const isCommitRef = Boolean(commitRef)
+  const providerName = gitlabRepository ? "GitLab" : "GitHub"
+  // Settings and file editing still use GitHub write APIs only.
   const canManageRepository =
-    sessionUser?.login === repository.owner.login ||
-    Boolean(repository.permissions?.admin || repository.permissions?.maintain)
+    !gitlabRepository &&
+    (sessionUser?.login === repository.owner.login ||
+      Boolean(repository.permissions?.admin || repository.permissions?.maintain))
   const currentTab: RepositoryTab = issue
     ? "issues"
     : pr
@@ -297,7 +354,28 @@ export default async function RepositoryPage({
     pullRequestCount,
     releases,
     repositoryLanguages,
-  ] = await Promise.all([
+  ] = gitlabRepository ? await Promise.all([
+    currentTab === "commits"
+      ? getGitLabRepositoryCommits(gitlabUser, gitlabRepository, resolvedBranch)
+      : [],
+    getGitLabRepositoryCommitCount(gitlabUser, gitlabRepository, resolvedBranch),
+    [],
+    0,
+    currentTab === "issues"
+      ? getGitLabRepositoryIssues(gitlabUser, gitlabRepository)
+      : [],
+    getGitLabRepositoryIssueCount(gitlabUser, gitlabRepository),
+    currentTab === "pulls"
+      ? getGitLabRepositoryMergeRequests(gitlabUser, gitlabRepository)
+      : [],
+    getGitLabRepositoryMergeRequestCount(gitlabUser, gitlabRepository),
+    getGitLabRepositoryReleases(
+      gitlabUser,
+      gitlabRepository,
+      currentTab === "releases" ? 100 : 1
+    ),
+    getGitLabRepositoryLanguages(gitlabUser, gitlabRepository),
+  ]) : await Promise.all([
     currentTab === "commits"
       ? getGitHubRepositoryCommits(username, repo, sessionUser, resolvedBranch)
       : [],
@@ -331,7 +409,9 @@ export default async function RepositoryPage({
   const isOwnedEmptyRepository = canManageRepository && contents.length === 0
   const languageDistribution =
     buildRepositoryLanguageDistribution(repositoryLanguages)
-  const ownerGitHubUrl = `https://github.com/${repository.owner.login}`
+  const ownerGitHubUrl = gitlabRepository
+    ? `https://gitlab.com/${repository.owner.login}`
+    : `https://github.com/${repository.owner.login}`
   const repositoryGitHubUrl = repository.html_url
   const contentRef = commitRef ?? resolvedBranch
   const showRateLimitNotice =
@@ -360,7 +440,7 @@ export default async function RepositoryPage({
                         <A href={ownerGitHubUrl} target="_blank" rel="noreferrer">
                           <ContextMenuItem>
                             <SquareArrowOutUpRight />
-                            Open in GitHub
+                            Open in {providerName}
                           </ContextMenuItem>
                         </A>
                       }
@@ -383,7 +463,7 @@ export default async function RepositoryPage({
                         >
                           <ContextMenuItem>
                             <SquareArrowOutUpRight />
-                            Open in GitHub
+                            Open in {providerName}
                           </ContextMenuItem>
                         </A>
                       }
@@ -462,7 +542,14 @@ export default async function RepositoryPage({
                   />
                 </div>
                 <RepositoryEngagementActions
-                  canFork={sessionUser?.login !== repository.owner.login}
+                  canFork={
+                    gitlabRepository
+                      ? true
+                      : sessionUser?.login !== repository.owner.login
+                  }
+                  cloneUrl={gitlabRepository?.http_url_to_repo}
+                  projectId={gitlabRepository?.gitlab_project_id}
+                  provider={gitlabRepository ? "gitlab" : "github"}
                   initialForkCount={repository.forks_count}
                   initialIsStarred={isStarred}
                   initialStarCount={repository.stargazers_count}
@@ -486,6 +573,9 @@ export default async function RepositoryPage({
                     `${repository.owner.login}/${repository.name}`
                   }
                   htmlUrl={repository.html_url}
+                  provider={gitlabRepository ? "gitlab" : "github"}
+                  repoName={repository.name}
+                  sshUrl={gitlabRepository?.ssh_url_to_repo}
                 />
               </div>
             </div>
@@ -500,6 +590,9 @@ export default async function RepositoryPage({
               issueCount={issueCount}
               latestRelease={latestRelease}
               pullRequestCount={pullRequestCount}
+              pullRequestLabel={
+                gitlabRepository ? "Merge Requests" : "Pull Requests"
+              }
               repo={repo}
               resolvedBranch={resolvedBranch}
               username={username}
@@ -536,6 +629,7 @@ export default async function RepositoryPage({
                         branch={contentRef}
                         canEdit={canEditRepository}
                         owner={username}
+                        provider={gitlabRepository ? "gitlab" : "github"}
                         readme={readme}
                         repo={repo}
                         selectedItem={selectedItem}
@@ -603,6 +697,7 @@ export default async function RepositoryPage({
                           branch={contentRef}
                           canEdit={canEditRepository}
                           owner={username}
+                          provider={gitlabRepository ? "gitlab" : "github"}
                           readme={readme}
                           repo={repo}
                           selectedItem={selectedItem}
@@ -678,7 +773,7 @@ export default async function RepositoryPage({
                   <CardHeader className="border-b border-border px-5 py-4">
                     <CardTitle className="flex items-center gap-3 text-base">
                       <GitPullRequest className="size-4" />
-                      Pull Requests
+                      {gitlabRepository ? "Merge Requests" : "Pull Requests"}
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="p-0">
@@ -710,7 +805,9 @@ export default async function RepositoryPage({
                       </div>
                     ) : (
                       <div className="px-5 py-12 text-center text-sm text-muted-foreground">
-                        No open pull requests found.
+                        {gitlabRepository
+                          ? "No open merge requests found."
+                          : "No open pull requests found."}
                       </div>
                     )}
                   </CardContent>

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { getGitHubRepositoryContents } from "@/lib/github"
-import { getSessionUser } from "@/lib/session"
+import { isGitLabSession } from "@/lib/gitlab"
+import {
+  buildGitLabProjectPath,
+  getGitLabRepositoryContents,
+} from "@/lib/gitlab-repository"
+import { getAuthenticatedUser, getSessionUser } from "@/lib/session"
 
 export const runtime = "nodejs"
 
@@ -13,6 +18,21 @@ export async function GET(request: NextRequest) {
 
   if (!owner || !repo) {
     return NextResponse.json({ error: "missing_params" }, { status: 400 })
+  }
+
+  const authenticatedUser = await getAuthenticatedUser()
+  if (isGitLabSession(authenticatedUser)) {
+    try {
+      const contents = await getGitLabRepositoryContents(
+        authenticatedUser,
+        buildGitLabProjectPath(owner, repo),
+        path,
+        branch
+      )
+      return NextResponse.json({ contents })
+    } catch {
+      return NextResponse.json({ contents: [] }, { status: 502 })
+    }
   }
 
   const sessionUser = await getSessionUser()

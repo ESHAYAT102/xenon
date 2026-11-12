@@ -46,6 +46,9 @@ describe("GitLab random feed", () => {
     const items = [...first.items, ...next.items]
     expect(items).toHaveLength(10)
     expect(new Set(items.map((item) => item.repoUrl)).size).toBe(10)
+    // GitLab projects open inside Xenon, not on gitlab.com.
+    expect(items.every((item) => item.repoUrl.startsWith("/"))).toBe(true)
+    expect(items.every((item) => item.author.profileUrl.startsWith("/"))).toBe(true)
     expect(items.every((item) => item.starCount >= 50)).toBe(true)
     expect(
       items.every(

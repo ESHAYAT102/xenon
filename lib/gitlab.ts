@@ -84,6 +84,7 @@ type GitLabEventNote = {
 type GitLabPushData = {
   commit_count?: number
   ref?: string | null
+  ref_type?: string | null
   commit_to?: string | null
   commit_title?: string | null
 }
@@ -128,11 +129,16 @@ export function mapGitLabEvents(
         : undefined
     const projectUrl = project?.web_url
     const action = event.action_name ?? ""
+    const internalBase = project
+      ? `/${project.path_with_namespace.split("/").map(encodeURIComponent).join("/")}`
+      : undefined
     const base = {
       createdAt: event.created_at,
       id: `gitlab-event-${event.id}`,
       repoName: project?.path_with_namespace ?? "GitLab",
     }
+    const internal = (query = "") =>
+      internalBase ? { internalUrl: `${internalBase}${query}` } : {}
     const targetUrl = (path: string) =>
       projectUrl ? `${projectUrl}/${path}` : undefined
 
@@ -155,6 +161,11 @@ export function mapGitLabEvents(
               ? `Pushed ${push.commit_count} commits`
               : `Pushed to ${refName ?? "repository"}`),
           url: commitUrl,
+          ...internal(
+            refName && push.ref_type !== "tag" && !push.ref?.startsWith("refs/tags/")
+              ? `?tab=commits&branch=${encodeURIComponent(refName)}`
+              : "?tab=commits"
+          ),
         })
         continue
       }
@@ -175,7 +186,19 @@ export function mapGitLabEvents(
         event.note?.body || event.target_title || "Commented on a discussion"
       )
       if (url) {
-        items.push({ ...base, category: "Discussions", title, url })
+        items.push({
+          ...base,
+          category: "Discussions",
+          title,
+          url,
+          ...internal(
+            noteable === "Issue"
+              ? "?tab=issues"
+              : noteable === "MergeRequest"
+                ? "?tab=pulls"
+                : ""
+          ),
+        })
         continue
       }
     }
@@ -189,6 +212,7 @@ export function mapGitLabEvents(
           status: action === "closed" ? "closed" : "open",
           title: event.target_title || `Issue #${event.target_iid}`,
           url,
+          ...internal("?tab=issues"),
         })
         continue
       }
@@ -208,6 +232,7 @@ export function mapGitLabEvents(
                 : "open",
           title: event.target_title || `Merge request #${event.target_iid}`,
           url,
+          ...internal("?tab=pulls"),
         })
         continue
       }
@@ -219,6 +244,7 @@ export function mapGitLabEvents(
         category: "Repositories Created",
         title: event.target_title,
         url: projectUrl,
+        ...internal(),
       })
     }
   }

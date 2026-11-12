@@ -4,7 +4,12 @@ import {
   getGitHubRepositoryCommitDiff,
   type GitHubRepositoryCommitDiff,
 } from "@/lib/github"
-import { getSessionUser } from "@/lib/session"
+import { isGitLabSession } from "@/lib/gitlab"
+import {
+  buildGitLabProjectPath,
+  getGitLabRepositoryCommitDiff,
+} from "@/lib/gitlab-repository"
+import { getAuthenticatedUser, getSessionUser } from "@/lib/session"
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams
@@ -17,6 +22,20 @@ export async function GET(request: NextRequest) {
       { error: "Missing required parameters: owner, repo, sha" },
       { status: 400 }
     )
+  }
+
+  const authenticatedUser = await getAuthenticatedUser()
+  if (isGitLabSession(authenticatedUser)) {
+    try {
+      const diff = await getGitLabRepositoryCommitDiff(
+        authenticatedUser,
+        buildGitLabProjectPath(owner, repo),
+        sha
+      )
+      return NextResponse.json({ diff })
+    } catch {
+      return NextResponse.json({ error: "request_failed" }, { status: 502 })
+    }
   }
 
   const sessionUser = await getSessionUser()
