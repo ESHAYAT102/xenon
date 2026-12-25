@@ -66,6 +66,7 @@ type RepositoryFilePreviewProps = {
   provider?: "github" | "gitlab"
   readme: {
     htmlUrl: string
+    isText?: boolean
     markdown: string
     name: string
     path: string
@@ -180,7 +181,7 @@ export default function RepositoryFilePreview({
           htmlUrl: readme.htmlUrl,
           isImage: false,
           isMarkdown: true,
-          isText: true,
+          isText: readme.isText ?? true,
           isVideo: false,
           name: readme.name,
           path: readme.path,
@@ -245,7 +246,7 @@ function RepositoryFilePreviewContent({
   const [commitDescription, setCommitDescription] = useState("")
 
   const handleCopy = async () => {
-    if (!target) return
+    if (!target.isText) return
 
     try {
       await navigator.clipboard.writeText(content)
@@ -264,6 +265,7 @@ function RepositoryFilePreviewContent({
       return
     }
 
+    if (!target.isText) return
     const blob = new Blob([content], { type: "text/plain;charset=utf-8" })
     const objectUrl = URL.createObjectURL(blob)
     const link = document.createElement("a")
@@ -319,6 +321,7 @@ function RepositoryFilePreviewContent({
   )
   const showsCodeActions = target?.isText ?? false
   const showsPreviewToggle =
+    showsCodeActions &&
     (target?.isMarkdown ?? false) &&
     !(target?.isImage ?? false) &&
     !(target?.isVideo ?? false)
@@ -345,7 +348,7 @@ function RepositoryFilePreviewContent({
   }, [isDirty, isEditing, isSaving])
 
   const handleStartEditing = () => {
-    if (!target || !canEdit) return
+    if (!target.isText || !canEdit) return
     setIsEditing(true)
     setPreviewMode("code")
   }
@@ -374,7 +377,7 @@ function RepositoryFilePreviewContent({
   }
 
   const handleSave = async () => {
-    if (!target || isSaving) return
+    if (!target.isText || !canEdit || isSaving) return
     if (!commitMessage.trim()) {
       toast.error("Commit message is required")
       return
@@ -415,7 +418,9 @@ function RepositoryFilePreviewContent({
 
     if (!response.ok) {
       toast.error(
-        data.error === "conflict"
+        data.error === "unsupported_file"
+          ? "This file cannot be safely edited as text."
+          : data.error === "conflict"
           ? "The file changed on GitHub. Reload the file and try again."
           : data.error === "forbidden"
             ? "You do not have permission to edit this file."
@@ -537,11 +542,11 @@ function RepositoryFilePreviewContent({
                     </>
                   ) : null}
 
-                  <DropdownMenuItem onClick={handleCopy}>
+                  <DropdownMenuItem disabled={!target.isText} onClick={handleCopy}>
                     <Copy />
                     Copy file
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownload}>
+                  <DropdownMenuItem disabled={!target.downloadUrl && !target.isText} onClick={handleDownload}>
                     <Download />
                     Download file
                   </DropdownMenuItem>
@@ -655,6 +660,7 @@ function RepositoryFilePreviewContent({
                 size="icon-sm"
                 className="rounded-xl"
                 onClick={handleCopy}
+                disabled={!target.isText}
                 title="Copy file"
                 aria-label="Copy file"
               >
@@ -667,6 +673,7 @@ function RepositoryFilePreviewContent({
                 size="icon-sm"
                 className="rounded-xl"
                 onClick={handleDownload}
+                disabled={!target.downloadUrl && !target.isText}
                 title="Download file"
                 aria-label="Download file"
               >
@@ -776,6 +783,10 @@ function RepositoryFilePreviewContent({
               />
             </div>
           </div>
+        ) : !target.isText ? (
+          <p className="px-5 py-16 text-center text-sm text-muted-foreground">
+            This file cannot be previewed as text. Open it on {providerName} to view the original.
+          </p>
         ) : (
           <div className="relative min-h-[64vh] w-full max-w-[min(90vw,100%)] overflow-hidden rounded-xl border border-border bg-[#151515] sm:min-h-[70vh]">
             <div
