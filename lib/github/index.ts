@@ -1,7 +1,11 @@
 import { notFound } from "next/navigation"
 
 import type { SessionUser } from "@/lib/session"
-import { decodeEditableFile, encodeFileEdit } from "./file-text"
+import {
+  decodeEditableFile,
+  decodeViewableFile,
+  encodeFileEdit,
+} from "./file-text"
 
 export type GitHubProfile = {
   avatar_url: string | null
@@ -139,6 +143,7 @@ export type GitHubRepositoryContent = {
 
 export type GitHubRepositoryReadme = {
   content: string
+  download_url?: string | null
   encoding?: string
   html_url: string
   name: string
@@ -162,6 +167,7 @@ export type GitHubRepositoryPageData = {
   selectedItem: {
     downloadUrl: string | null
     htmlUrl: string | null
+    isEditable?: boolean
     isImage: boolean
     isMarkdown: boolean
     isText: boolean
@@ -173,7 +179,9 @@ export type GitHubRepositoryPageData = {
     type: "file"
   } | null
   readme: {
+    downloadUrl?: string | null
     htmlUrl: string
+    isEditable?: boolean
     isText?: boolean
     markdown: string
     name: string
@@ -1283,6 +1291,10 @@ function decodeBase64Content(value: string) {
   return Buffer.from(value.replace(/\n/g, ""), "base64").toString("utf8")
 }
 
+function encodeContentPath(path: string) {
+  return path.split("/").map(encodeURIComponent).join("/")
+}
+
 function isImagePath(path: string) {
   return /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)
 }
@@ -1346,9 +1358,14 @@ export async function getGitHubRepositoryPageData(
     : null
 
   const cachedContents = readCache(contentsCache, contentsCacheKey)
-  const readmeEntry = readCacheEntry(readmeCache, readmeCacheKey)
+  // Signed-in users can edit these files. A cached copy would show the old text
+  // after a save and make the next save fail as a conflict.
+  const useFileCache = !accessToken
+  const readmeEntry = useFileCache
+    ? readCacheEntry(readmeCache, readmeCacheKey)
+    : null
   const cachedReadme = readmeEntry ? readmeEntry.value : null
-  const selectedEntry = selectedCacheKey
+  const selectedEntry = useFileCache && selectedCacheKey
     ? readCacheEntry(selectedItemCache, selectedCacheKey)
     : null
   const cachedSelected = selectedEntry ? selectedEntry.value : null
@@ -1387,7 +1404,7 @@ export async function getGitHubRepositoryPageData(
             rateLimitReset: null,
           })
         : fetchJsonWithStatus<GitHubRepositoryContent>(
-            `https://api.github.com/repos/${owner}/${repo}/contents/${selectedPath.split("/").map(encodeURIComponent).join("/")}${refQuery}`,
+            `https://api.github.com/repos/${owner}/${repo}/contents/${encodeContentPath(selectedPath)}${refQuery}`,
             accessToken
           )
       : Promise.resolve({
@@ -1402,11 +1419,11 @@ export async function getGitHubRepositoryPageData(
     writeCache(contentsCache, contentsCacheKey, contentsResult.data)
   }
 
-  if (!readmeEntry) {
+  if (useFileCache && !readmeEntry) {
     writeCache(readmeCache, readmeCacheKey, readmeResult.data ?? null)
   }
 
-  if (selectedCacheKey && !selectedEntry) {
+  if (useFileCache && selectedCacheKey && !selectedEntry) {
     writeCache(
       selectedItemCache,
       selectedCacheKey,
@@ -1440,9 +1457,11 @@ export async function getGitHubRepositoryPageData(
       .sort((a, b) => b - a)[0] ?? null
   const selectedData = selectedItemResult.data
   const selectedText = selectedData && !isImagePath(selectedData.name) && !isVideoPath(selectedData.name)
-    ? decodeEditableFile(selectedData)
+    ? decodeViewableFile(selectedData)
     : null
-  const readmeText = readmeResult.data ? decodeEditableFile(readmeResult.data) : null
+  const readmeText = readmeResult.data ? decodeViewableFile(readmeResult.data) : null
+  const isReadmeEditable =
+    readmeResult.data !== null && decodeEditableFile(readmeResult.data) !== null
 
   return {
     contents,
@@ -1453,6 +1472,8 @@ export async function getGitHubRepositoryPageData(
         ? {
             downloadUrl: selectedData.download_url,
             htmlUrl: selectedData.html_url,
+            isEditable:
+              selectedText !== null && decodeEditableFile(selectedData) !== null,
             isImage: isImagePath(selectedData.name),
             isMarkdown: selectedData.name.toLowerCase().endsWith(".md"),
             isText: selectedText !== null,
@@ -1466,7 +1487,12 @@ export async function getGitHubRepositoryPageData(
         : null,
     readme: readmeResult.data
       ? {
+          // The browser can only rebuild the original from losslessly decoded text.
+          downloadUrl: isReadmeEditable
+            ? null
+            : (readmeResult.data.download_url ?? null),
           htmlUrl: readmeResult.data.html_url,
+          isEditable: isReadmeEditable,
           isText: readmeText !== null,
           markdown: readmeText ?? "",
           name: readmeResult.data.name,
@@ -1488,7 +1514,7 @@ export async function getGitHubRepositoryContents(
   const accessToken = sessionUser?.accessToken
   const refQuery = branch ? `?ref=${encodeURIComponent(branch)}` : ""
   const endpoint = path
-    ? `https://api.github.com/repos/${owner}/${repo}/contents/${path}${refQuery}`
+    ? `https://api.github.com/repos/${owner}/${repo}/contents/${encodeContentPath(path)}${refQuery}`
     : `https://api.github.com/repos/${owner}/${repo}/contents${refQuery}`
 
   const cacheKey = `${sessionUser?.login ?? "anon"}:${owner}/${repo}:${branch ?? "default"}:contents:${path ?? "root"}`
@@ -1532,8 +1558,7 @@ export async function updateGitHubRepositoryFile(
     }
   }
 
-  const path = input.path.split("/").map(encodeURIComponent).join("/")
-  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`
+  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeContentPath(input.path)}`
   const ref = input.branch ? `?${new URLSearchParams({ ref: input.branch })}` : ""
   const original = await fetchJsonWithStatus<GitHubRepositoryContent>(
     `${url}${ref}`,
@@ -1619,7 +1644,7 @@ export async function deleteGitHubRepositoryFile(
   }
 
   const response = await fetch(
-    `https://api.github.com/repos/${owner}/${repo}/contents/${input.path}`,
+    `https://api.github.com/repos/${owner}/${repo}/contents/${encodeContentPath(input.path)}`,
     {
       body: JSON.stringify({
         branch: input.branch,

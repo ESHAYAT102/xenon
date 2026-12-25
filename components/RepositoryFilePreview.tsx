@@ -65,7 +65,9 @@ type RepositoryFilePreviewProps = {
   owner: string
   provider?: "github" | "gitlab"
   readme: {
+    downloadUrl?: string | null
     htmlUrl: string
+    isEditable?: boolean
     isText?: boolean
     markdown: string
     name: string
@@ -76,6 +78,7 @@ type RepositoryFilePreviewProps = {
   selectedItem: {
     downloadUrl: string | null
     htmlUrl: string | null
+    isEditable?: boolean
     isImage: boolean
     isMarkdown: boolean
     isText: boolean
@@ -91,6 +94,7 @@ type RepositoryFilePreviewProps = {
 type PreviewTarget = {
   downloadUrl: string | null
   htmlUrl: string | null
+  isEditable: boolean
   isImage: boolean
   isMarkdown: boolean
   isText: boolean
@@ -166,6 +170,7 @@ export default function RepositoryFilePreview({
     ? {
         downloadUrl: selectedItem.downloadUrl,
         htmlUrl: selectedItem.htmlUrl,
+        isEditable: selectedItem.isEditable ?? false,
         isImage: selectedItem.isImage,
         isMarkdown: selectedItem.isMarkdown,
         isText: selectedItem.isText,
@@ -177,8 +182,9 @@ export default function RepositoryFilePreview({
       }
     : readme
       ? {
-          downloadUrl: null,
+          downloadUrl: readme.downloadUrl ?? null,
           htmlUrl: readme.htmlUrl,
+          isEditable: readme.isEditable ?? false,
           isImage: false,
           isMarkdown: true,
           isText: readme.isText ?? true,
@@ -348,7 +354,7 @@ function RepositoryFilePreviewContent({
   }, [isDirty, isEditing, isSaving])
 
   const handleStartEditing = () => {
-    if (!target.isText || !canEdit) return
+    if (!target.isEditable || !canEdit) return
     setIsEditing(true)
     setPreviewMode("code")
   }
@@ -377,7 +383,7 @@ function RepositoryFilePreviewContent({
   }
 
   const handleSave = async () => {
-    if (!target.isText || !canEdit || isSaving) return
+    if (!target.isEditable || !canEdit || isSaving) return
     if (!commitMessage.trim()) {
       toast.error("Commit message is required")
       return
@@ -532,7 +538,7 @@ function RepositoryFilePreviewContent({
                   ) : showsCodeActions ? (
                     <>
                       <DropdownMenuItem
-                        disabled={!canEdit}
+                        disabled={!canEdit || !target.isEditable}
                         onClick={handleStartEditing}
                       >
                         <Edit3 />
@@ -644,9 +650,13 @@ function RepositoryFilePreviewContent({
                 variant="outline"
                 size="icon-sm"
                 className="rounded-xl"
-                disabled={!canEdit}
+                disabled={!canEdit || !target.isEditable}
                 onClick={handleStartEditing}
-                title="Edit file"
+                title={
+                  canEdit && !target.isEditable
+                    ? "This file cannot be safely edited as text"
+                    : "Edit file"
+                }
                 aria-label="Edit file"
               >
                 <Edit3 />
@@ -745,6 +755,10 @@ function RepositoryFilePreviewContent({
             className="max-h-[70vh] max-w-full"
             title={target.name}
           />
+        ) : !target.isText ? (
+          <p className="px-5 py-16 text-center text-sm text-muted-foreground">
+            This file cannot be previewed as text. Open it on {providerName} to view the original.
+          </p>
         ) : activeMode === "preview" ? (
           <MarkdownPreview
             markdown={content}
@@ -783,10 +797,6 @@ function RepositoryFilePreviewContent({
               />
             </div>
           </div>
-        ) : !target.isText ? (
-          <p className="px-5 py-16 text-center text-sm text-muted-foreground">
-            This file cannot be previewed as text. Open it on {providerName} to view the original.
-          </p>
         ) : (
           <div className="relative min-h-[64vh] w-full max-w-[min(90vw,100%)] overflow-hidden rounded-xl border border-border bg-[#151515] sm:min-h-[70vh]">
             <div

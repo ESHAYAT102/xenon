@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 // These control characters are not safe to round-trip through the file editor.
 const binaryControls = /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/u
 
@@ -5,11 +7,14 @@ function hasUniformCRLF(text: string) {
   return text.includes("\r\n") && !/[\r\n]/.test(text.replace(/\r\n/g, ""))
 }
 
-export function decodeEditableFile(file: {
+type FileContent = {
   content?: string
   encoding?: string
+  sha?: string
   size?: number
-}): string | null {
+}
+
+function decodeBytes(file: FileContent) {
   if (file.encoding !== "base64" || typeof file.content !== "string") {
     return null
   }
@@ -18,9 +23,28 @@ export function decodeEditableFile(file: {
   if (bytes.length !== file.size || bytes.toString("base64") !== base64) {
     return null
   }
+  return bytes
+}
+
+// For display only: the result may not round-trip to the original bytes.
+export function decodeViewableFile(file: FileContent): string | null {
+  const bytes = decodeBytes(file)
+  return bytes && !bytes.includes(0) ? bytes.toString("utf8") : null
+}
+
+export function decodeEditableFile(file: FileContent): string | null {
+  const bytes = decodeBytes(file)
+  if (!bytes) return null
+  // GitHub follows symlinks: it returns the target's content with the link's SHA.
+  const sha = createHash("sha1")
+    .update(`blob ${bytes.length}\0`)
+    .update(bytes)
+    .digest("hex")
+  if (sha !== file.sha) return null
   const text = bytes.toString("utf8")
   // The editor cannot preserve mixed or bare-CR line endings.
   return !binaryControls.test(text) &&
+    !text.startsWith("version https://git-lfs.github.com/spec/v1\n") &&
     (!text.includes("\r") || hasUniformCRLF(text)) &&
     Buffer.from(text, "utf8").equals(bytes)
     ? text
